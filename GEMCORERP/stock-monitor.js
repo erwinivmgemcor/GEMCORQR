@@ -227,8 +227,42 @@ function erpInitValueMode() {
 function erpSetValueMode(mode) {
   _erpValueKpi.mode = mode;
   try { localStorage.setItem(ERP_VALUE_MODE_KEY, mode); } catch (e) {}
-  erpRenderValueKpi();
+  erpPaintKpis();   // sabay ang Total Items card sa napiling mode (OS / AS / AOH)
 }
+
+// Pure function: bilang ng items ayon sa mode (sumusunod sa dropdown ng Stock Value)
+//   OS  = items na may on-hand > 0
+//   AS  = items na may natitirang allocation (> 0)
+//   AOH = items na may available on-hand > 0  (OS − AS)
+function erpCountItemsByMode(items, sof) {
+  var os = 0, as = 0, aoh = 0, noAoh = 0, asQty = 0;
+  (items || []).forEach(function (it) {
+    var oh = Number(it.on_hand || 0), a = Number((sof || {})[it.item_code] || 0);
+    if (oh > 0) os++;
+    if (a > 0) { as++; asQty += a; }
+    if (oh - a > 0) aoh++; else if (oh > 0 || a > 0) noAoh++;
+  });
+  return { os: os, as: as, aoh: aoh, noAoh: noAoh, asQty: asQty, total: (items || []).length };
+}
+
+function erpApplyModeToItemsKpi() {
+  var mode = _erpValueKpi.mode, tag = { onhand: 'OS', allocated: 'AS', available: 'AOH' }[mode] || 'OS';
+  var lab = document.getElementById('kpiTotalItemsLabel');
+  if (lab) lab.textContent = mode === 'onhand' ? 'Total Items' : 'Total Items · ' + tag;
+  if (mode === 'onhand') return;                       // OS = dating ugali ng card
+  var el = document.getElementById('kpiTotalItems'), sub = document.getElementById('kpiTotalItemsSub');
+  var items = (erpIsFiltered() ? _erpFilteredItems : _erpAllItems) || [];
+  if (!el || !items.length) return;
+  var c = erpCountItemsByMode(items, _erpSofAllocatedMap), ft = erpIsFiltered() ? ' (filtered)' : '';
+  if (mode === 'allocated') {
+    el.textContent = erpNum(c.as);
+    if (sub) sub.textContent = 'items na may Allocated Stock · ' + erpNum(c.asQty) + ' total qty' + ft;
+  } else {
+    el.textContent = erpNum(c.aoh);
+    if (sub) sub.textContent = 'items na may Available On-hand (OS − AS) · ' + erpNum(c.noAoh) + ' ubos/fully allocated' + ft;
+  }
+}
+window.erpCountItemsByMode = erpCountItemsByMode;
 
 // Pure function (madaling i-test): kinukuwenta ang allocated at available value
 //   rows  = [{ item_code, allocated_qty, used_qty }]   (galing erp_sof_allocation_items)
@@ -276,14 +310,15 @@ async function erpLoadAllocatedValue() {
 }
 
 function erpRenderValueKpi() {
+  erpApplyModeToItemsKpi();
   var el = document.getElementById('kpiStockValue');
   var sub = document.getElementById('kpiStockValueSub');
   if (!el) return;
   var mode = _erpValueKpi.mode, val = (_erpValueKpi.filt || _erpValueKpi)[mode];
   var labels = {
-    onhand: 'Total on-hand value (lahat ng physical stock)',
-    allocated: 'Value ng stock na naka-reserve sa SOF',
-    available: 'On-hand − SOF allocated (libre pang magamit)'
+    onhand: 'OS · Onhand Stock (lahat ng physical stock)',
+    allocated: 'AS · Allocated Stock (naka-reserve sa SOF)',
+    available: 'AOH · Onhand Stock − Allocated Stock'
   };
   var fTag = _erpValueKpi.filt ? ' · filtered items only' : '';
   if (val === null || val === undefined) {
@@ -2486,7 +2521,7 @@ async function erpExportInventoryMaster() {
     var X = await erpLoadXlsxLib();
     var sof = _erpSofAllocatedMap || {}, vmap = window._erpVarianceMap || {};
     var header = ['Item Code', 'Description', 'Category', 'Location', 'Unit',
-      'On-Hand', 'Variance', 'SOF Allocated', 'Available', 'Buffer', 'Buffer Locked',
+      'On-Hand (OS)', 'Variance', 'Allocated (AS)', 'Available (AOH)', 'Buffer', 'Buffer Locked',
       'Unit Cost', 'On-Hand Cost', 'Available Cost', 'Allocated Cost',
       'Active Mo', 'Class', 'Ave/Mo', 'Ave/Day', 'Turnover (x/yr)', 'Inventory Ratio (months)',
       'Reorder Status', 'ABC', 'Movement'];
