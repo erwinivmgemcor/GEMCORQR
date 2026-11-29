@@ -118,7 +118,7 @@
     <div class="erp-kpi-card kpi-blue">
       <div class="kpi-icon"><i class="bi bi-box-seam-fill"></i></div>
       <div class="kpi-content">
-        <div class="kpi-label">Total Items</div>
+        <div class="kpi-label" id="kpiTotalItemsLabel">Total Items</div>
         <div class="kpi-value" id="kpiTotalItems">—</div>
         <div class="kpi-sub" id="kpiTotalItemsSub">Active SKUs</div>
       </div>
@@ -132,9 +132,9 @@
           <span>Stock Value</span>
           <select id="kpiValueMode" class="kpi-mode-select" onchange="erpSetValueMode(this.value)"
                   title="Piliin kung anong halaga ang ipapakita">
-            <option value="onhand">Overall On-Hand</option>
-            <option value="allocated">SOF Allocated</option>
-            <option value="available">Available Stock</option>
+            <option value="onhand">OS · Onhand Stock</option>
+            <option value="allocated">AS · Allocated Stock</option>
+            <option value="available">AOH · Available On-hand</option>
           </select>
         </div>
         <div class="kpi-value" id="kpiStockValue">—</div>
@@ -328,10 +328,10 @@
     <th data-cf="desc">Description</th>
     <th data-cf="category" class="col-cat">Category</th>
     <th data-cf="location" class="col-loc">Location</th>
-    <th data-cf="onhand" class="col-qty text-end">On-Hand</th>
+    <th data-cf="onhand" class="col-qty text-end" title="OS — Onhand Stock">On-Hand (OS)</th>
     <th data-cf="variance" class="col-qty text-center" style="color:#f59e0b;">Variance</th>
-    <th data-cf="sof" class="col-qty text-end" title="SOF Allocated Qty" style="color:#f59e0b;">SOF Allocated</th>
-    <th data-cf="available" class="col-qty text-end" title="Available Stock = On-Hand − SOF Allocated" style="color:#10b981;">Available</th>
+    <th data-cf="sof" class="col-qty text-end" title="AS — Allocated Stock (SOF)" style="color:#f59e0b;">Allocated (AS)</th>
+    <th data-cf="available" class="col-qty text-end" title="AOH — Available On-hand = Onhand Stock (OS) − Allocated Stock (AS)" style="color:#10b981;">Available (AOH)</th>
     <th data-cf="buffer" class="col-buffer text-end" title="Buffer Stock">Buffer</th>
     <th data-cf="unit" class="col-unit text-center">Unit</th>
     <th data-cf="unitcost" class="col-cost text-end">Unit Cost</th>
