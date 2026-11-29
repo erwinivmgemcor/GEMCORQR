@@ -244,7 +244,7 @@
           label: 'CAPEX & Accountability',
           icon: 'bi-clipboard2-check',
           href: 'capex.html',
-          roles: ['warehouse', 'finance', 'procurement']
+          roles: ['warehouse', 'finance', 'procurement', 'production']
         },
         {
           id: 'scrap-monitor',
