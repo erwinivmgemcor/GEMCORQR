@@ -63,15 +63,16 @@
     </div>
     <div class="cx-head-actions">
       <select id="cxYear" class="erp-select" onchange="cxSetYear()" title="Year"></select>
-      <div class="dropdown cx-edit">
+      <span id="cxAmChip" class="badge bg-light text-dark border align-self-center" style="display:none" title="Siya lang ang makaka-approve ng CAPEX request"></span>
+      <div class="dropdown cx-wh">
         <button class="btn btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown"><i class="bi bi-printer"></i> Blank Forms</button>
         <ul class="dropdown-menu dropdown-menu-end">
           <li><button class="dropdown-item" onclick="cxPrintDialog('capex', null)"><i class="bi bi-file-earmark-text me-2"></i>Blank CAPEX Requisition Form</button></li>
           <li><button class="dropdown-item" onclick="cxPrintDialog('acc', null)"><i class="bi bi-person-badge me-2"></i>Blank Accountability Form</button></li>
         </ul>
       </div>
-      <button class="btn btn-outline-primary cx-edit" onclick="cxOpenAcc(null)"><i class="bi bi-person-plus"></i> New Accountability</button>
-      <button class="btn btn-primary cx-edit" onclick="cxOpenReq(null)"><i class="bi bi-plus-lg"></i> New CAPEX Request</button>
+      <button class="btn btn-outline-primary cx-wh" onclick="cxOpenAcc(null)"><i class="bi bi-person-plus"></i> New Accountability</button>
+      <button class="btn btn-primary cx-new" onclick="cxOpenReq(null)"><i class="bi bi-plus-lg"></i> New CAPEX Request</button>
     </div>
   </div>
 
@@ -84,7 +85,7 @@
       <div class="kpi-label">Not Yet Served</div><div class="kpi-value" id="cxKpiOpen">—</div><div class="kpi-sub" id="cxKpiOpenSub">&nbsp;</div></div></div>
     <div class="erp-kpi-card kpi-green"><div class="kpi-icon"><i class="bi bi-cash-stack"></i></div><div class="kpi-content">
       <div class="kpi-label">Purchased Amount</div><div class="kpi-value" id="cxKpiAmt">—</div><div class="kpi-sub" id="cxKpiAmtSub">&nbsp;</div></div></div>
-    <div class="erp-kpi-card kpi-red"><div class="kpi-icon"><i class="bi bi-person-badge"></i></div><div class="kpi-content">
+    <div class="erp-kpi-card kpi-red cx-wh-kpi"><div class="kpi-icon"><i class="bi bi-person-badge"></i></div><div class="kpi-content">
       <div class="kpi-label">Accountability Forms</div><div class="kpi-value" id="cxKpiAcc">—</div><div class="kpi-sub" id="cxKpiAccSub">&nbsp;</div></div></div>
   </div>
 
@@ -101,7 +102,7 @@
           <input type="text" id="cxReqSearch" class="erp-search" placeholder="Search CRF no., name, item, PRF, PO, AF no...." oninput="cxRenderReq()"></div>
         <select id="cxReqStatus" class="erp-select" onchange="cxRenderReq()">
           <option value="">All Status</option><option value="OPEN">Not yet served</option>
-          <option>PENDING</option><option>APPROVED</option><option>FOR PROCUREMENT</option><option>ORDERED</option><option>DELIVERED</option><option>SERVED</option><option>CANCELLED</option>
+          <option>PENDING</option><option>APPROVED</option><option>REJECTED</option><option>FOR PROCUREMENT</option><option>ORDERED</option><option>DELIVERED</option><option>SERVED</option><option>CANCELLED</option>
         </select>
         <button class="erp-btn-clear" onclick="cxClearReqFilters()"><i class="bi bi-x-lg"></i> Clear</button>
         <button class="erp-btn-outline-dark" onclick="cxExportReq()"><i class="bi bi-file-earmark-excel"></i> Export CSV</button>
@@ -173,6 +174,7 @@
           <li class="nav-item"><button class="nav-link active" id="rqTabForm" onclick="cxReqTab('form')">1 · Request Form</button></li>
           <li class="nav-item"><button class="nav-link" id="rqTabTrack" onclick="cxReqTab('track')">2 · Procurement &amp; Release Tracking</button></li>
         </ul>
+        <div id="rqApprInfo" class="alert py-2 small" style="display:none"></div>
 
         <div id="rqPaneForm">
           <div class="row g-3 mb-3">
@@ -213,12 +215,12 @@
             <div class="col-md-3"><label class="form-label small fw-bold" for="rqPrf">PRF #</label><input type="text" id="rqPrf" class="form-control" maxlength="40" placeholder="e.g. PRF#25-711"></div>
             <div class="col-md-3"><label class="form-label small fw-bold" for="rqStatus">Status</label>
               <select id="rqStatus" class="form-select">
-                <option value="">Auto (from the dates)</option><option>PENDING</option><option>APPROVED</option><option>FOR PROCUREMENT</option><option>ORDERED</option><option>DELIVERED</option><option>SERVED</option><option>CANCELLED</option>
+                <option value="">Auto (from the dates)</option><option>PENDING</option><option>APPROVED</option><option>REJECTED</option><option>FOR PROCUREMENT</option><option>ORDERED</option><option>DELIVERED</option><option>SERVED</option><option>CANCELLED</option>
               </select></div>
           </div>
           <div class="table-responsive">
             <table class="table table-sm cx-lines mb-1">
-              <thead><tr><th style="width:21%">Item</th><th style="width:12%">P.O</th><th style="width:11%">Unit Price</th><th style="width:7%" class="text-end">Amount</th><th style="width:12%">Date Purchased</th><th style="width:12%">Date Released</th><th style="width:12%">AF #</th><th style="width:13%">Accounted To</th></tr></thead>
+              <thead><tr><th style="width:17%">Item</th><th style="width:10%">PRF #</th><th style="width:10%">P.O</th><th style="width:9%">Unit Price</th><th style="width:7%" class="text-end">Amount</th><th style="width:10%">Date Purchased</th><th style="width:11%">Received (MRR)</th><th style="width:10%">Date Released</th><th style="width:8%">AF #</th><th style="width:8%">Accounted To</th></tr></thead>
               <tbody id="rqTrack"></tbody>
             </table>
           </div>
@@ -231,9 +233,13 @@
           <button type="button" class="btn btn-outline-secondary" id="rqPrintBtn" onclick="cxPrintFromModal()"><i class="bi bi-printer"></i> Print CAPEX Form</button>
           <button type="button" class="btn btn-outline-success" id="rqAccBtn" onclick="cxAccFromRequest()"><i class="bi bi-person-badge"></i> Create Accountability</button>
         </div>
+        <div id="rqApproveBox" style="display:none">
+          <button type="button" class="btn btn-outline-danger" onclick="cxDecide('REJECTED')"><i class="bi bi-x-circle"></i> Reject</button>
+          <button type="button" class="btn btn-success" onclick="cxDecide('APPROVED')"><i class="bi bi-check-circle"></i> Approve</button>
+        </div>
         <div>
           <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
-          <button type="button" class="btn btn-primary cx-edit" id="rqSaveBtn" onclick="cxSaveReq()"><i class="bi bi-check2-circle"></i> Save</button>
+          <button type="button" class="btn btn-primary" id="rqSaveBtn" onclick="cxSaveReq()"><i class="bi bi-check2-circle"></i> Save</button>
         </div>
       </div>
     </div>
