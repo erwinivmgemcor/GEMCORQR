@@ -59,6 +59,7 @@ async function cxLoad() {
     CX.accs.sort(function (a, b) { return (b.af_no || 0) - (a.af_no || 0) || b.id - a.id; });
     setup.style.display = 'none';
     cxBuildLookups(); cxRender();
+    cxHandleAssignParam();
   } catch (e) {
     console.error('[CAPEX]', e);
     var msg = String(e && e.message || e), needSql = /erp_capex|erp_account|42P01|PGRST|404|relation/i.test(msg);
@@ -68,6 +69,19 @@ async function cxLoad() {
     cxId('cxReqBody').innerHTML = '<tr><td colspan="12" class="erp-empty text-danger">Could not load CAPEX requests.</td></tr>';
     cxId('cxAccBody').innerHTML = '<tr><td colspan="9" class="erp-empty text-danger">Could not load accountability forms.</td></tr>';
   }
+}
+// Galing sa Fixed Assets page: capex.html?assign=TOOLS0009 → bagong Accountability Form na naka-load na ang item
+var _cxAssignDone = false;
+async function cxHandleAssignParam() {
+  if (_cxAssignDone) return; _cxAssignDone = true;
+  var code = ''; try { code = new URLSearchParams(location.search).get('assign') || ''; } catch (e) {}
+  if (!code || !cxCanEdit()) return;
+  cxSetTab('acc'); cxOpenAcc(null);
+  try {
+    var rows = await erpFetch('erp_items', 'select=item_code,description&item_code=eq.' + encodeURIComponent(code) + '&limit=1');
+    CX.al = [{ item_code: code, scan_code: code, description: (rows && rows[0] && rows[0].description) || '', model: '', serial_no: '', qty: 1 }];
+    cxRenderAl();
+  } catch (e) { console.warn('[CAPEX] assign preload', e); }
 }
 function cxBuildLookups() {
   var ys = {}; ys[new Date().getFullYear()] = 1; CX.reqs.forEach(function (r) { ys[cxReqYear(r)] = 1; });
