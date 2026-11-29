@@ -78,6 +78,7 @@ function erpIsFiltered() {
     var el = document.getElementById(ids[i]);
     if (el && String(el.value || '').trim() !== '') return true;
   }
+  if (_erpValueKpi && _erpValueKpi.mode !== 'onhand') return true;   // AS / AOH = naka-filter ang table
   return !!document.querySelector('.erp-table-card .erp-cf.erp-cf-on');
 }
 
@@ -222,12 +223,21 @@ function erpInitValueMode() {
   if (saved === 'onhand' || saved === 'allocated' || saved === 'available') _erpValueKpi.mode = saved;
   var sel = document.getElementById('kpiValueMode');
   if (sel) sel.value = _erpValueKpi.mode;
+  if (_erpValueKpi.mode !== 'onhand' && (_erpAllItems || []).length) erpReapplyClientFilters();   // saved mode: i-filter agad ang table
 }
 
 function erpSetValueMode(mode) {
   _erpValueKpi.mode = mode;
   try { localStorage.setItem(ERP_VALUE_MODE_KEY, mode); } catch (e) {}
-  erpPaintKpis();   // sabay ang Total Items card sa napiling mode (OS / AS / AOH)
+  if ((_erpAllItems || []).length) erpReapplyClientFilters(); else erpPaintKpis();   // sabay ang Total Items card sa napiling mode (OS / AS / AOH)
+}
+
+// Ang mode (AS / AOH) ay nagfi-filter din ng table: AS = may allocation, AOH = may available (OS − AS > 0). OS = lahat.
+function erpApplyModeFilter(list) {
+  var mode = _erpValueKpi.mode, sof = _erpSofAllocatedMap || {};
+  if (mode === 'allocated') return (list || []).filter(function (it) { return Number(sof[it.item_code] || 0) > 0; });
+  if (mode === 'available') return (list || []).filter(function (it) { return Number(it.on_hand || 0) - Number(sof[it.item_code] || 0) > 0; });
+  return list;
 }
 
 // Pure function: bilang ng items ayon sa mode (sumusunod sa dropdown ng Stock Value)
@@ -672,6 +682,7 @@ async function erpLoadItems() {
 
   // Header (per-column) filters from stock-colfilters.js
   if (typeof erpApplyColFilters === 'function') _erpFilteredItems = erpApplyColFilters(_erpFilteredItems, _erpAllItems);
+  _erpFilteredItems = erpApplyModeFilter(_erpFilteredItems);
 
   erpRenderTable();
   _erpRenderLock = false;
@@ -1763,7 +1774,10 @@ function erpMatchesSearch(it) {
 
 function erpOnSearchInput() {
   clearTimeout(_erpSearchTimer);
-  _erpSearchTimer = setTimeout(function() {
+  _erpSearchTimer = setTimeout(erpReapplyClientFilters, 250);
+}
+function erpReapplyClientFilters() {
+  {
     var q = (document.getElementById('erpSearchInput').value || '').trim().toLowerCase();
     var varValue = (document.getElementById('erpVarianceFilter') || {}).value || '';
     _erpFilteredItems = _erpAllItems.filter(function(it) {
@@ -1781,10 +1795,12 @@ function erpOnSearchInput() {
       return true;
     });
     if (typeof erpApplyColFilters === 'function') _erpFilteredItems = erpApplyColFilters(_erpFilteredItems, _erpAllItems);
+    _erpFilteredItems = erpApplyModeFilter(_erpFilteredItems);
     _erpCurrentPage = 1;
     erpRenderTable();
-  }, 250);
+  }
 }
+window.erpReapplyClientFilters = erpReapplyClientFilters;
 
 function erpPagePrev() {
   if (_erpCurrentPage > 1) { _erpCurrentPage--; erpRenderTable(); }
@@ -1797,6 +1813,8 @@ function erpClearFilters() {
   ['erpSearchInput', 'erpCategoryFilter', 'erpLocationFilter', 'erpMovementFilter', 'erpAbcFilter', 'erpVarianceFilter']
     .forEach(function(id) { var el = document.getElementById(id); if (el) el.value = ''; });
   if (typeof erpClearColFilters === 'function') erpClearColFilters(false);
+  _erpValueKpi.mode = 'onhand'; try { localStorage.setItem(ERP_VALUE_MODE_KEY, 'onhand'); } catch (e) {}
+  var _ms = document.getElementById('kpiValueMode'); if (_ms) _ms.value = 'onhand';
   erpLoadItems();
 }
 
