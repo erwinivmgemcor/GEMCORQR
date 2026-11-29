@@ -240,6 +240,13 @@
           roles: ['warehouse', 'finance']
         },
         {
+          id: 'capex',
+          label: 'CAPEX & Accountability',
+          icon: 'bi-clipboard2-check',
+          href: 'capex.html',
+          roles: ['warehouse', 'finance', 'procurement']
+        },
+        {
           id: 'scrap-monitor',
           label: 'Scrap Monitoring',
           icon: 'bi-recycle',
@@ -383,6 +390,7 @@
     'monthly-movement': 'Monthly Movement',
     'aging-monitor': 'Aging Monitor',
     'fixed-assets': 'Fixed Assets',
+    'capex': 'CAPEX & Accountability',
     'scrap-monitor': 'Scrap Monitoring',
     'usage-entry': 'Usage Entry',
     'process-history': 'Process History',
