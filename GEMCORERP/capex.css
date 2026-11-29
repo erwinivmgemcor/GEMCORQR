@@ -27,3 +27,9 @@
 .cx-opt:hover { background:#f8fafc; } .cx-opt small { display:block; color:#64748b; }
 .cx-opt input { margin-top:4px; }
 body.cx-readonly .cx-edit { display:none !important; }
+
+/* workflow roles */
+body.cx-readonly .cx-new, body.cx-readonly .cx-wh { display:none !important; }
+body.cx-role-production .cx-wh, body.cx-role-procurement .cx-wh, body.cx-role-production .cx-wh-kpi, body.cx-role-production #cxTab_acc, body.cx-role-production #cxPane_acc { display:none !important; }
+.cx-st.REJECTED { background:#fee2e2; color:#7f1d1d; }
+.cx-recv { font-size:.74rem; font-weight:700; color:#166534; white-space:nowrap; }
