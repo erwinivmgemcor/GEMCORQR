@@ -120,12 +120,19 @@ async function cxSetAm() {
   try { await erpFetch(CX_SET, 'key=eq.asset_manager', { method: 'PATCH', body: { value: cxNorm(v), updated_by: cxUser(), updated_at: new Date().toISOString() } }); CX.am = cxNorm(v); cxLoadSettings(); cxToast('Asset Manager set: ' + (CX.am || '(admin lang)')); }
   catch (e) { cxToast('Failed: ' + (e && e.message || e) + ' — pinatakbo mo na ba ang capex-workflow.sql?'); }
 }
-function cxLineRecv(l) { return l.date_received ? { no: l.mrr_no || '', date: l.date_received } : (l._mrr || null); }
+// Receiving state of one item line: quantity received so far vs quantity requested
+function cxRecv(l) {
+  var need = Number(l.qty || 0);
+  var pq = l.received_qty != null ? Number(l.received_qty) : (l.date_received ? (need || 1) : 0);   // lines saved before partial receiving existed count as complete
+  var qty = Math.max(pq, l._rq != null ? Number(l._rq) : 0);
+  var complete = qty > 0 && (need === 0 || qty >= need);
+  return { qty: qty, need: need, complete: complete, partial: qty > 0 && !complete, no: l._rno || l.mrr_no || '', date: l._rdate || l.date_received || '', unm: l._unm || '' };
+}
 // Status that follows the work done (never moves a request that is still PENDING / REJECTED / CANCELLED / SERVED)
 function cxAutoStatus(r, lines) {
   if (['PENDING', 'REJECTED', 'CANCELLED', 'SERVED'].indexOf(r.status) !== -1) return r.status;
   var ls = (lines || []).filter(function (l) { return cxNorm(l.description); });
-  if (ls.length && ls.every(function (l) { return cxLineRecv(l) || l.date_released; })) return 'DELIVERED';
+  if (ls.length && ls.every(function (l) { return cxRecv(l).complete || l.date_released; })) return 'DELIVERED';
   if (ls.length && ls.every(function (l) { return cxNorm(l.po_no); })) return 'ORDERED';
   if (ls.some(function (l) { return cxNorm(l.po_no) || cxNorm(l.prf_no); })) return 'FOR PROCUREMENT';
   return 'APPROVED';
@@ -166,29 +173,48 @@ async function cxSaveProc() {
   } catch (e) { console.error('[CAPEX] proc save', e); cxToast('Failed: ' + (e && e.message || e)); }
   finally { btn.disabled = false; }
 }
-// Receiving: an MRR with the same PO no. = the item arrived. Shown to everyone; written back by Warehouse.
+// Receiving: MRRs that carry the PO no. of a line. Their items are matched to the CAPEX lines (PO + description + qty) so a
+// partly delivered PO shows "3 of 5". Shown to everyone; written back by Warehouse.
 var _cxRecvBusy = false;
 async function cxLoadReceiving() {
   if (_cxRecvBusy) return; _cxRecvBusy = true;
   try {
-    var want = {};
-    CX.reqs.forEach(function (r) { (r.erp_capex_lines || []).forEach(function (l) { var p = cxPo(l.po_no); if (p && !l.date_received) want[p] = 1; }); });
-    if (!Object.keys(want).length) return;
-    var docs = await erpFetchAll('documents', 'select=doc_no,po_no,status,created_at,receiving_date&doc_type=eq.MRR&po_no=not.is.null&order=created_at.asc');
-    var hit = {};
-    (docs || []).forEach(function (d) {
-      if (/^(CANCELLED|VOID|VOIDED)$/i.test(String(d.status || ''))) return;
-      var p = cxPo(d.po_no); if (want[p] && !hit[p]) hit[p] = { no: d.doc_no, date: String(d.receiving_date || d.created_at || '').slice(0, 10) };
-    });
+    var byPo = {};   // PO -> [lines]
+    CX.reqs.forEach(function (r) { if (['REJECTED', 'CANCELLED', 'PENDING'].indexOf(r.status) !== -1) return; (r.erp_capex_lines || []).forEach(function (l) { var p = cxPo(l.po_no); if (p) (byPo[p] = byPo[p] || []).push(l); }); });
+    var open = Object.keys(byPo).filter(function (p) { return byPo[p].some(function (l) { return !cxRecv(l).complete; }); });
+    if (!open.length) return;
+    var docs = await erpFetchAll('documents', 'select=doc_no,po_no,status,created_at,receiving_date&doc_type=eq.MRR&po_no=not.is.null&order=created_at.asc') || [];
+    var docsByPo = {}, docNos = [];
+    docs.forEach(function (d) { if (/^(CANCELLED|VOID|VOIDED)$/i.test(String(d.status || ''))) return; var p = cxPo(d.po_no); if (byPo[p] && open.indexOf(p) !== -1) { (docsByPo[p] = docsByPo[p] || []).push(d); docNos.push(d.doc_no); } });
+    if (!docNos.length) return;
+    var itemsByDoc = {}, itemsOk = true;
+    try {
+      for (var i = 0; i < docNos.length; i += 50) {
+        var chunk = docNos.slice(i, i + 50).map(encodeURIComponent).join(',');
+        (await erpFetchAll('doc_items', 'select=*&doc_no=in.(' + chunk + ')&order=doc_no.asc,line_no.asc') || []).forEach(function (r) { (itemsByDoc[r.doc_no] = itemsByDoc[r.doc_no] || []).push(r); });
+      }
+    } catch (e) { itemsOk = false; }
     var touched = {};
-    CX.reqs.forEach(function (r) { (r.erp_capex_lines || []).forEach(function (l) { var h = !l.date_received && hit[cxPo(l.po_no)]; if (h) { l._mrr = h; touched[r.id] = 1; } }); });
-    if (!Object.keys(touched).length) return;
-    if (cxCanEdit()) {   // Warehouse writes it back so the rest of the system sees it too
+    Object.keys(docsByPo).forEach(function (p) {
+      var lines = byPo[p], items = [];
+      docsByPo[p].forEach(function (d) { (itemsByDoc[d.doc_no] || []).forEach(function (it) { items.push(Object.assign({}, it, { doc_no: d.doc_no, date: String(d.receiving_date || d.created_at || '').slice(0, 10) })); }); });
+      var res = (window.CXMatch && itemsOk && items.length) ? CXMatch.allocate(lines, items) : null;
+      lines.forEach(function (l) {
+        var o = res && res.byLine[l.id];
+        if (o && o.qty > 0) { l._rq = o.qty; l._rno = o.docs.join(', '); l._rdate = o.date; l._unm = ''; touched[l.request_id] = 1; }
+        else if (!res || (res.unmatched && res.unmatched.length)) { l._unm = docsByPo[p][0].doc_no; touched[l.request_id] = 1; }
+      });
+    });
+    if (cxCanEdit()) {   // Warehouse writes the confirmed quantities back so the rest of the system sees them
       for (var k = 0; k < CX.reqs.length; k++) {
         var r = CX.reqs[k]; if (!touched[r.id]) continue;
         for (var j = 0; j < (r.erp_capex_lines || []).length; j++) {
-          var l = r.erp_capex_lines[j]; if (!l._mrr) continue;
-          try { await erpFetch(CX_RL, 'id=eq.' + l.id, { method: 'PATCH', body: { date_received: l._mrr.date || cxToday(), mrr_no: l._mrr.no, line_status: l.line_status || 'DELIVERED' } }); l.date_received = l._mrr.date || cxToday(); l.mrr_no = l._mrr.no; l._mrr = null; } catch (e) { console.warn('[CAPEX] recv write', e); }
+          var l = r.erp_capex_lines[j]; if (l._rq == null) continue;
+          var persisted = l.received_qty != null ? Number(l.received_qty) : (l.date_received ? (Number(l.qty || 0) || 1) : 0);
+          if (l._rq <= persisted) { l._rq = null; continue; }
+          var done = Number(l.qty || 0) === 0 || l._rq >= Number(l.qty || 0), body = { received_qty: l._rq, mrr_no: l._rno || null };
+          if (done) { body.date_received = l._rdate || cxToday(); body.line_status = l.line_status || 'DELIVERED'; }
+          try { await erpFetch(CX_RL, 'id=eq.' + l.id, { method: 'PATCH', body: body }); l.received_qty = l._rq; l.mrr_no = body.mrr_no; if (done) { l.date_received = body.date_received; l._rq = null; } } catch (e) { console.warn('[CAPEX] recv write', e); }
         }
         var ns = cxAutoStatus(r, r.erp_capex_lines);
         if (ns !== r.status) { try { await erpFetch(CX_REQ, 'id=eq.' + r.id, { method: 'PATCH', body: { status: ns, updated_at: new Date().toISOString() } }); r.status = ns; } catch (e) {} }
@@ -232,6 +258,15 @@ function cxChips(lines, key) {
   if ((lines || []).length > 2) out += '<span class="cx-chip more">+' + (lines.length - 2) + ' more</span>';
   return out || '<span class="text-muted">—</span>';
 }
+function cxRecvChip(r) {
+  if (['DELIVERED', 'SERVED', 'REJECTED', 'PENDING'].indexOf(r.status) !== -1) return '';
+  var rs = (r.erp_capex_lines || []).map(cxRecv);
+  if (!rs.length) return '';
+  if (rs.every(function (x) { return x.complete; })) return ' <span class="cx-recv" title="Kumpleto na ang dating ayon sa MRR">📦 received</span>';
+  if (rs.some(function (x) { return x.qty > 0; })) return ' <span class="cx-recv" style="color:#b45309" title="Hindi pa kumpleto ang dating — tingnan ang Tracking tab">📦 partial</span>';
+  if (rs.some(function (x) { return x.unm; })) return ' <span class="cx-recv" style="color:#b45309" title="May MRR na may PO pero hindi matukoy kung aling item — i-confirm ng warehouse">📦 check MRR</span>';
+  return '';
+}
 function cxReqFiltered() {
   var q = cxId('cxReqSearch').value.toLowerCase().trim(), st = cxId('cxReqStatus').value;
   return cxVisible().filter(function (r) {
@@ -255,7 +290,7 @@ function cxRenderReq() {
       '<td>' + cxChips(lines, 'description') + '</td><td>' + cxEsc(r.purpose || r.location_sof || '') + '</td>' +
       '<td class="text-nowrap">' + cxEsc(cxFmt(r.date_approved)) + '</td><td class="text-nowrap">' + cxEsc(r.prf_no || '') + '</td>' +
       '<td class="num">' + (amt > 0 ? cxPeso(amt) : '<span class="text-muted">—</span>') + '</td><td class="text-nowrap">' + cxEsc(cxFmt(rel)) + '</td>' +
-      '<td class="text-nowrap">' + cxEsc(Object.keys(afs).join(', ')) + '</td><td><span class="cx-st ' + cxStCls(r.status) + '">' + cxEsc(r.status) + '</span>' + (lines.some(function (l) { return l._mrr; }) && ['DELIVERED', 'SERVED'].indexOf(r.status) === -1 ? ' <span class="cx-recv" title="May MRR na na tugma sa PO">📦 received</span>' : '') + '</td>' +
+      '<td class="text-nowrap">' + cxEsc(Object.keys(afs).join(', ')) + '</td><td><span class="cx-st ' + cxStCls(r.status) + '">' + cxEsc(r.status) + '</span>' + cxRecvChip(r) + '</td>' +
       '<td class="text-center text-nowrap" onclick="event.stopPropagation()">' +
         (r.status === 'PENDING' && cxIsAM() ? '<button class="btn btn-sm btn-success" title="Approve / Reject" onclick="cxOpenReq(' + r.id + ')"><i class="bi bi-check2-square"></i></button> ' : '') +
         '<button class="btn btn-sm btn-outline-secondary" title="Print CAPEX form" onclick="cxPrintDialog(\'capex\',' + r.id + ')"><i class="bi bi-printer"></i></button>' +
@@ -373,7 +408,11 @@ function cxRenderTrack() {
       var can = P.wh || (P.proc && procF[k] && l.id);
       return '<input class="form-control" type="' + type + '" value="' + cxEsc(l[k] == null ? '' : l[k]) + '" oninput="cxTrk(' + i + ',\'' + k + '\',this.value,\'' + type + '\')" ' + (can ? '' : 'disabled ') + (extra || '') + '>';
     };
-    var rc = cxLineRecv(l), rcTxt = rc ? '<span class="cx-recv">📦 ' + cxEsc(rc.no || 'MRR') + '</span><div class="small text-muted">' + cxEsc(cxFmt(rc.date)) + '</div>' : '<span class="text-muted small">—</span>';
+    var rc = cxRecv(l), rcTxt;
+    if (rc.qty > 0) rcTxt = '<span class="cx-recv"' + (rc.complete ? '' : ' style="color:#b45309"') + '>📦 ' + cxNum(rc.qty) + (rc.need ? ' / ' + cxNum(rc.need) : '') + (rc.complete ? ' ✓' : ' partial') + '</span><div class="small text-muted">' + cxEsc(rc.no) + (rc.date ? ' · ' + cxEsc(cxFmt(rc.date)) : '') + '</div>';
+    else if (rc.unm) rcTxt = '<span class="cx-recv" style="color:#b45309">MRR ' + cxEsc(rc.unm) + ' — i-confirm ang qty</span>';
+    else rcTxt = '<span class="text-muted small">—</span>';
+    if (P.wh && l.id) rcTxt += '<input class="form-control mt-1" type="number" min="0" step="any" placeholder="qty received" title="Warehouse: itama ang natanggap na qty kung mali ang auto-match" value="' + cxEsc(l.received_qty == null ? '' : l.received_qty) + '" oninput="cxTrk(' + i + ',\'received_qty\',this.value,\'number\')">';
     return '<tr><td class="small">' + cxEsc(l.description || '(no description)') + (l.qty ? ' <span class="text-muted">×' + cxNum(l.qty) + '</span>' : '') + '</td>' +
       '<td>' + f('prf_no', 'text', 'maxlength="40"') + '</td><td>' + f('po_no', 'text', 'maxlength="40"') + '</td><td>' + f('unit_price', 'number', 'min="0" step="any"') + '</td>' +
       '<td class="text-end small fw-bold" id="rqAmt' + i + '">' + (Number(l.qty || 0) * Number(l.unit_price || 0) > 0 ? cxPeso(Number(l.qty || 0) * Number(l.unit_price || 0)) : '—') + '</td>' +
@@ -406,8 +445,10 @@ function cxReqHeadFromForm() {
 function cxCleanRl() {
   return CX.rl.filter(function (l) { return cxNorm(l.description); }).map(function (l) {
     var o = { description: cxNorm(l.description), qty: l.qty == null || l.qty === '' ? null : Number(l.qty), unit: cxNorm(l.unit) || null, remarks: cxNorm(l.remarks) || null,
-      prf_no: cxNorm(l.prf_no) || null, po_no: cxNorm(l.po_no) || null, unit_price: l.unit_price == null || l.unit_price === '' ? null : Number(l.unit_price), date_purchased: l.date_purchased || null, date_released: l.date_released || null,
+      prf_no: cxNorm(l.prf_no) || null, received_qty: l.received_qty == null || l.received_qty === '' ? null : Number(l.received_qty), po_no: cxNorm(l.po_no) || null, unit_price: l.unit_price == null || l.unit_price === '' ? null : Number(l.unit_price), date_purchased: l.date_purchased || null, date_released: l.date_released || null,
       af_no: cxNorm(l.af_no) || null, accounted_to: cxNorm(l.accounted_to) || null, category: l.category || null, line_status: l.line_status || null };
+    if (o.received_qty != null) o.date_received = (o.qty == null || o.received_qty >= o.qty) ? (l.date_received || cxToday()) : null;   // manual correction by warehouse
+    else delete o.received_qty;
     if (l.id) o.id = l.id;
     return o;
   });
