@@ -22,7 +22,8 @@
     'block-blast.html',  // Break Room (laro)
     'about.html',        // About / FAQs / Process flow
     'sof-tracker.html',  // SOF Tracker (view-only for production)
-    'item-catalog.html'  // Item Catalog (read-only: code, description, category, unit)
+    'item-catalog.html', // Item Catalog (read-only: code, description, category, unit)
+    'capex.html'         // CAPEX: employee files own request, sees only own (see capex.js)
   ];
   
   // Procurement / Finance: read-only, specific pages only
@@ -66,7 +67,9 @@
           var m = ((init && init.method) || (input && input.method) || 'GET').toUpperCase();
           // Scrap Monitoring: Finance may only PATCH a sale (to attach the AR No.) — no create / delete
           var scrapAr = _getCurrentPage() === 'scrap-monitor.html' && m === 'PATCH' && /\/rest\/v1\/erp_scrap_sales\?id=eq\.\d+/.test(url);
-          if (m !== 'GET' && m !== 'HEAD' && m !== 'OPTIONS' && url.indexOf('/rest/v1/') !== -1 && !SAFE.test(url) && !scrapAr) {
+          // CAPEX: Procurement may PATCH request / item lines (PRF, PO, status); the Asset Manager's approval is also a PATCH. No create / delete.
+          var capexPatch = _getCurrentPage() === 'capex.html' && m === 'PATCH' && /\/rest\/v1\/erp_capex_(requests|lines|settings)\?/.test(url);
+          if (m !== 'GET' && m !== 'HEAD' && m !== 'OPTIONS' && url.indexOf('/rest/v1/') !== -1 && !SAFE.test(url) && !scrapAr && !capexPatch) {
             console.warn('[ERP Guard] Read-only role blocked ' + m + ' ' + url);
             return Promise.resolve(new Response(JSON.stringify({ error: 'Read-only access' }), { status: 403, headers: { 'Content-Type': 'application/json' } }));
           }
@@ -77,7 +80,7 @@
       document.addEventListener('DOMContentLoaded', function() {
         var b = document.createElement('div');
         b.className = 'erp-readonly-badge';
-        b.textContent = _getCurrentPage() === 'scrap-monitor.html' ? role.toUpperCase() + ' · AR No. entry only' : 'READ-ONLY · ' + role.toUpperCase();
+        b.textContent = _getCurrentPage() === 'scrap-monitor.html' ? role.toUpperCase() + ' · AR No. entry only' : (_getCurrentPage() === 'capex.html' ? role.toUpperCase() + ' · PRF / PO entry & approval only' : 'READ-ONLY · ' + role.toUpperCase());
         document.body.appendChild(b);
       });
     } catch (e) {}
