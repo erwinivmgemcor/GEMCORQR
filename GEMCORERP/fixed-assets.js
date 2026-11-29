@@ -132,6 +132,7 @@ function faApply() {
   var terms = document.getElementById('faSearch').value.toLowerCase().trim().split(/\s+/).filter(Boolean);
   var recvOnly = document.getElementById('faRecvOnly').checked;
   var showInactive = document.getElementById('faShowInactive').checked;
+  var noHolder = document.getElementById('faNoHolder') && document.getElementById('faNoHolder').checked;
 
   // Per-item aggregates for the period
   FA.items.forEach(function (it) { it._a = faAgg(it, rg.from); });
@@ -140,6 +141,7 @@ function faApply() {
 
   FA.view = FA.items.filter(function (it) {
     if (FA.type && it.asset_type !== FA.type) return false;
+    if (noHolder && (FA.holders[it.item_code] || []).length) return false;
     if (!showInactive && !faIsActive(it)) return false;
     if (recvOnly && !(it._a.qty > 0)) return false;
     if (!terms.length) return true;
@@ -190,11 +192,12 @@ function faRenderTop(rg) {
 function faPickType(k) { FA.type = (FA.type === k ? '' : k); document.getElementById('faTypeSel').value = FA.type; faApply(); }
 function faSetTypeFromSelect() { FA.type = document.getElementById('faTypeSel').value; faApply(); }
 function faOnSearch() { clearTimeout(FA.timer); FA.timer = setTimeout(faApply, 150); }
-function faClear() { document.getElementById('faSearch').value = ''; document.getElementById('faRecvOnly').checked = false; document.getElementById('faShowInactive').checked = false; FA.type = ''; document.getElementById('faTypeSel').value = ''; faApply(); }
+function faClear() { document.getElementById('faSearch').value = ''; document.getElementById('faRecvOnly').checked = false; document.getElementById('faShowInactive').checked = false; if (document.getElementById('faNoHolder')) document.getElementById('faNoHolder').checked = false; FA.type = ''; document.getElementById('faTypeSel').value = ''; faApply(); }
 
 function faHolderTxt(it) { return (FA.holders[it.item_code] || []).map(function (h) { return h.name + ' AF' + h.af + ' ' + h.sn; }).join(' '); }
 function faHolderCell(it) {
-  var hs = FA.holders[it.item_code] || []; if (!hs.length) return '<span class="text-muted">—</span>';
+  var hs = FA.holders[it.item_code] || [];
+  if (!hs.length) return faCan(['warehouse']) ? '<a href="capex.html?assign=' + encodeURIComponent(it.item_code) + '" class="small text-decoration-none" title="Gumawa ng Accountability Form para sa item na ito"><i class="bi bi-person-plus"></i> Assign</a>' : '<span class="text-muted">—</span>';
   var tip = hs.map(function (h) { return h.name + ' · AF' + h.af + (h.qty !== 1 ? ' ×' + h.qty : '') + (h.sn ? ' · SN ' + h.sn : ''); }).join('\n');
   return '<a href="capex.html" class="text-decoration-none" title="' + faEsc(tip) + '"><b>' + faEsc(hs[0].name || '?') + '</b><small class="text-muted"> AF' + faEsc(hs[0].af) + '</small>' + (hs.length > 1 ? ' <span class="badge bg-light text-dark">+' + (hs.length - 1) + '</span>' : '') + '</a>';
 }
@@ -207,7 +210,7 @@ function faBadge(it) {
 
 function faRenderTable() {
   var body = document.getElementById('faBody'), canEdit = faCan(FA_EDIT_ROLES);
-  document.getElementById('faCount').textContent = FA.view.length.toLocaleString() + ' of ' + (document.getElementById('faShowInactive').checked ? FA.items.length : FA.items.filter(faIsActive).length).toLocaleString() + ' items';
+  document.getElementById('faCount').textContent = FA.view.length.toLocaleString() + ' of ' + (document.getElementById('faShowInactive').checked ? FA.items.length : FA.items.filter(faIsActive).length).toLocaleString() + ' items · ' + FA.view.filter(function (x) { return (FA.holders[x.item_code] || []).length; }).length + ' accounted';
   document.getElementById('faSubtitle').textContent = 'Highest acquired value first';
   if (!FA.view.length) { body.innerHTML = '<tr><td colspan="11" class="erp-empty text-muted">No fixed asset items match.</td></tr>'; return; }
   var slice = FA.view.slice(0, FA.page * FA.pageSize);
