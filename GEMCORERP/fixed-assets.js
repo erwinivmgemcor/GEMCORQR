@@ -21,7 +21,7 @@ var FA_TYPES = [
 ];
 var FA_BY = {}; FA_TYPES.forEach(function (t) { FA_BY[t.k] = t; });
 
-var FA = { items: [], recv: {}, view: [], type: '', page: 1, pageSize: 100, timer: null, findTimer: null, loadId: 0, role: '' };
+var FA = { items: [], recv: {}, holders: {}, view: [], type: '', page: 1, pageSize: 100, timer: null, findTimer: null, loadId: 0, role: '' };
 
 function faEsc(s) { return (window.erpEsc ? erpEsc(s) : String(s == null ? '' : s)); }
 function faPeso(n) { return '₱' + Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
@@ -63,7 +63,7 @@ async function faHealth() {
 async function faLoad() {
   var myId = ++FA.loadId;
   var body = document.getElementById('faBody');
-  body.innerHTML = '<tr><td colspan="10" class="erp-empty"><div class="erp-spinner"></div><div class="mt-2">Loading…</div></td></tr>';
+  body.innerHTML = '<tr><td colspan="11" class="erp-empty"><div class="erp-spinner"></div><div class="mt-2">Loading…</div></td></tr>';
   try {
     var items = await erpFetchAll('erp_items',
       'select=item_code,description,category,location,base_unit,unit_cost,on_hand,asset_type,asset_treatment,is_active' +
@@ -86,6 +86,15 @@ async function faLoad() {
         });
       } catch (e) { console.warn('[FixedAssets] ledger chunk failed', e); }
     }
+    // WHO IS ACCOUNTABLE (read-only): active Accountability Forms that list this item. Monitoring only — never deducts anything.
+    FA.holders = {};
+    try {
+      var hl = await erpFetchAll('erp_accountability_lines',
+        'select=item_code,qty,serial_no,erp_accountability!inner(af_no,issued_to,status,is_deleted)&item_code=not.is.null&erp_accountability.status=eq.ACTIVE&erp_accountability.is_deleted=eq.false&order=id.desc');
+      (hl || []).forEach(function (h) {
+        var a = h.erp_accountability || {}; (FA.holders[h.item_code] = FA.holders[h.item_code] || []).push({ name: a.issued_to || '', af: a.af_no, qty: Number(h.qty || 1), sn: h.serial_no || '' });
+      });
+    } catch (e) { console.info('[FixedAssets] accountability not available (run capex.sql):', e && e.message); }
     document.getElementById('faSummary').className = 'fa-summary';
     faApply();
   } catch (e) {
@@ -95,7 +104,7 @@ async function faLoad() {
     document.getElementById('faSummary').className = 'fa-summary warn';
     document.getElementById('faSummary').innerHTML = '<i class="bi bi-exclamation-triangle-fill"></i><div><b>' + (setup ? 'Setup needed' : 'Could not load') + '</b>' +
       '<span class="sub">' + (setup ? 'Run <code>fixed-assets.sql</code> once in the Supabase SQL Editor (it adds the asset_type column), then refresh.' : faEsc(msg)) + '</span></div>';
-    body.innerHTML = '<tr><td colspan="10" class="erp-empty text-danger">Could not load fixed assets.</td></tr>';
+    body.innerHTML = '<tr><td colspan="11" class="erp-empty text-danger">Could not load fixed assets.</td></tr>';
   }
 }
 
@@ -134,7 +143,7 @@ function faApply() {
     if (!showInactive && !faIsActive(it)) return false;
     if (recvOnly && !(it._a.qty > 0)) return false;
     if (!terms.length) return true;
-    var hay = (it.item_code + ' ' + (it.description || '')).toLowerCase();
+    var hay = (it.item_code + ' ' + (it.description || '') + ' ' + faHolderTxt(it)).toLowerCase();
     return terms.every(function (t) { return hay.indexOf(t) !== -1; });
   }).sort(function (a, b) { return (b._a.val - a._a.val) || String(a.item_code).localeCompare(String(b.item_code), undefined, { numeric: true }); });
 
@@ -183,6 +192,12 @@ function faSetTypeFromSelect() { FA.type = document.getElementById('faTypeSel').
 function faOnSearch() { clearTimeout(FA.timer); FA.timer = setTimeout(faApply, 150); }
 function faClear() { document.getElementById('faSearch').value = ''; document.getElementById('faRecvOnly').checked = false; document.getElementById('faShowInactive').checked = false; FA.type = ''; document.getElementById('faTypeSel').value = ''; faApply(); }
 
+function faHolderTxt(it) { return (FA.holders[it.item_code] || []).map(function (h) { return h.name + ' AF' + h.af + ' ' + h.sn; }).join(' '); }
+function faHolderCell(it) {
+  var hs = FA.holders[it.item_code] || []; if (!hs.length) return '<span class="text-muted">—</span>';
+  var tip = hs.map(function (h) { return h.name + ' · AF' + h.af + (h.qty !== 1 ? ' ×' + h.qty : '') + (h.sn ? ' · SN ' + h.sn : ''); }).join('\n');
+  return '<a href="capex.html" class="text-decoration-none" title="' + faEsc(tip) + '"><b>' + faEsc(hs[0].name || '?') + '</b><small class="text-muted"> AF' + faEsc(hs[0].af) + '</small>' + (hs.length > 1 ? ' <span class="badge bg-light text-dark">+' + (hs.length - 1) + '</span>' : '') + '</a>';
+}
 function faBadge(it) {
   var t = FA_BY[it.asset_type]; if (!t) return '';
   var tre = it.asset_type === 'REPAIRS_MAINTENANCE'
@@ -194,7 +209,7 @@ function faRenderTable() {
   var body = document.getElementById('faBody'), canEdit = faCan(FA_EDIT_ROLES);
   document.getElementById('faCount').textContent = FA.view.length.toLocaleString() + ' of ' + (document.getElementById('faShowInactive').checked ? FA.items.length : FA.items.filter(faIsActive).length).toLocaleString() + ' items';
   document.getElementById('faSubtitle').textContent = 'Highest acquired value first';
-  if (!FA.view.length) { body.innerHTML = '<tr><td colspan="10" class="erp-empty text-muted">No fixed asset items match.</td></tr>'; return; }
+  if (!FA.view.length) { body.innerHTML = '<tr><td colspan="11" class="erp-empty text-muted">No fixed asset items match.</td></tr>'; return; }
   var slice = FA.view.slice(0, FA.page * FA.pageSize);
   body.innerHTML = slice.map(function (it, i) {
     var a = it._a;
@@ -207,12 +222,13 @@ function faRenderTable() {
       '<td class="text-end fw-bold">' + faPeso(a.val) + '</td>' +
       '<td class="text-end">' + faNum(it.on_hand) + '</td>' +
       '<td title="' + faEsc(a.refs.join(', ')) + '">' + (a.last || '—') + '</td>' +
+      '<td>' + faHolderCell(it) + '</td>' +
       (canEdit ? '<td class="text-center text-nowrap"><button class="btn btn-sm btn-outline-secondary" title="Change or remove tag" onclick="faEditTag(\'' + faEsc(String(it.item_code).replace(/'/g, '')) + '\')"><i class="bi bi-pencil"></i></button> ' +
         (faIsActive(it)
           ? '<button class="btn btn-sm btn-outline-danger" title="Deactivate item" onclick="faSetActive(\'' + faEsc(String(it.item_code).replace(/'/g, '')) + '\',false)"><i class="bi bi-archive"></i></button>'
           : '<button class="btn btn-sm btn-outline-success" title="Reactivate item" onclick="faSetActive(\'' + faEsc(String(it.item_code).replace(/'/g, '')) + '\',true)"><i class="bi bi-arrow-counterclockwise"></i></button>') + '</td>' : '') +
       '</tr>';
-  }).join('') + (FA.view.length > slice.length ? '<tr><td colspan="10" class="fa-pager"><button class="erp-btn-outline-dark" onclick="FA.page++;faRenderTable()">Show more</button></td></tr>' : '');
+  }).join('') + (FA.view.length > slice.length ? '<tr><td colspan="11" class="fa-pager"><button class="erp-btn-outline-dark" onclick="FA.page++;faRenderTable()">Show more</button></td></tr>' : '');
 }
 
 // ═══════════════════════════════════════════════════════════
