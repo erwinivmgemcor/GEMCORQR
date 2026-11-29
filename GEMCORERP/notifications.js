@@ -88,6 +88,9 @@ async function fetchNotifications() {
       notifications = await fetchProductionNotifications();
     }
 
+    // CAPEX workflow (approval / procurement / arrival) — fails quietly if capex-workflow.sql was not run
+    try { notifications = notifications.concat(await fetchCapexNotifications()); } catch (e) { console.warn('[CAPEX notif]', e && e.message); }
+
     // Stock / conflict alerts (warehouse): bell-only here; their sound/toast is handled by stock-alerts.js
     var stockItems = [];
     if (_notifState.userRole === 'warehouse' && window.erpStockAlerts) {
@@ -225,6 +228,66 @@ async function fetchWarehouseNotifications() {
   }
 
   return notifications;
+}
+
+// ═══════════════════════════════════════════════════════════
+// CAPEX NOTIFICATIONS
+//   Asset Manager : requests waiting for approval
+//   Procurement   : approved requests that still need PRF / PO
+//   Requestor     : approved / rejected, and "your item arrived"
+//   Warehouse     : items arrived (an MRR carries the PO no. of a CAPEX line)
+// ═══════════════════════════════════════════════════════════
+async function fetchCapexNotifications() {
+  var role = _notifState.userRole, user = String(_notifState.username || '').toLowerCase(), full = String(_notifState.userFullname || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  if (['warehouse', 'production', 'procurement'].indexOf(role) === -1 && localStorage.getItem('ivm_isAdmin') !== 'true') {
+    // other roles only matter if they are the Asset Manager
+  }
+  var out = [], am = '';
+  try { var st = await erpFetch('erp_capex_settings', 'select=value&key=eq.asset_manager&limit=1'); am = String((st && st[0] && st[0].value) || '').trim().toLowerCase(); }
+  catch (e) { return out; }   // workflow SQL not installed
+  var isAdmin = localStorage.getItem('ivm_isAdmin') === 'true';
+  var isAM = am ? (am === user || am === full) : isAdmin;
+  var reqs = await erpFetch('erp_capex_requests',
+    'select=id,crf_no,requested_by,requested_by_user,created_by,status,approved_at,approval_note,created_at,erp_capex_lines(description,po_no,date_received)' +
+    '&is_deleted=eq.false&status=neq.CANCELLED&order=id.desc&limit=300') || [];
+  var sevenAgo = Date.now() - 7 * 86400000;
+  function mine(r) { return (r.requested_by_user && String(r.requested_by_user).toLowerCase() === user) || (full && String(r.requested_by || '').replace(/\s+/g, ' ').trim().toLowerCase() === full); }
+  function short(r) { var l = (r.erp_capex_lines || [])[0]; return (l ? l.description : '') + ((r.erp_capex_lines || []).length > 1 ? ' +' + (r.erp_capex_lines.length - 1) + ' more' : ''); }
+
+  reqs.forEach(function (r) {
+    if (isAM && r.status === 'PENDING') out.push({ id: 'capex_pend_' + r.id, type: 'capex_pending', icon: 'bi-clipboard2-check', iconColor: '#f59e0b',
+      title: 'CAPEX waiting for your approval', subtitle: 'CRF ' + r.crf_no + ' · ' + short(r), meta: 'Requested by ' + (r.requested_by || '—'), timestamp: r.created_at, link: 'capex.html', docNo: r.crf_no });
+    if (role === 'procurement' && ['APPROVED', 'FOR PROCUREMENT', 'ORDERED'].indexOf(r.status) !== -1) {
+      var miss = (r.erp_capex_lines || []).filter(function (l) { return !String(l.po_no || '').trim(); }).length;
+      if (miss) out.push({ id: 'capex_proc_' + r.id + '_' + miss, type: 'capex_proc', icon: 'bi-cart-check', iconColor: '#2563eb',
+        title: 'Approved CAPEX needs PRF / PO', subtitle: 'CRF ' + r.crf_no + ' · ' + short(r), meta: miss + ' item(s) without PO · ' + (r.requested_by || ''), timestamp: r.approved_at || r.created_at, link: 'capex.html', docNo: r.crf_no });
+    }
+    if (mine(r) && r.approved_at && new Date(r.approved_at).getTime() >= sevenAgo && (r.status === 'REJECTED' || r.approved_at)) {
+      var rej = r.status === 'REJECTED';
+      out.push({ id: 'capex_appr_' + r.id + '_' + (rej ? 'R' : 'A'), type: 'capex_appr', icon: rej ? 'bi-x-circle' : 'bi-check-circle', iconColor: rej ? '#dc2626' : '#16a34a',
+        title: rej ? 'Your CAPEX was rejected' : 'Your CAPEX was approved', subtitle: 'CRF ' + r.crf_no + ' · ' + short(r), meta: r.approval_note || (rej ? '' : 'Procurement will order it'), timestamp: r.approved_at, link: 'capex.html', docNo: r.crf_no });
+    }
+  });
+
+  // Arrival: any MRR (last 30 days) whose PO no. matches a CAPEX line
+  var pos = {};
+  reqs.forEach(function (r) { (r.erp_capex_lines || []).forEach(function (l) { var p = String(l.po_no || '').toUpperCase().replace(/\s+/g, ''); if (p) pos[p] = 1; }); });
+  if (!Object.keys(pos).length) return out;
+  var since = new Date(Date.now() - 30 * 86400000).toISOString();
+  var docs = await erpFetch('documents', 'select=doc_no,po_no,status,created_at&doc_type=eq.MRR&po_no=not.is.null&created_at=gte.' + since + '&order=created_at.desc&limit=500') || [];
+  docs.forEach(function (d) {
+    if (/^(CANCELLED|VOID|VOIDED)$/i.test(String(d.status || ''))) return;
+    var p = String(d.po_no || '').toUpperCase().replace(/\s+/g, ''); if (!pos[p]) return;
+    reqs.forEach(function (r) {
+      var ls = (r.erp_capex_lines || []).filter(function (l) { return String(l.po_no || '').toUpperCase().replace(/\s+/g, '') === p; });
+      if (!ls.length) return;
+      if (!(role === 'warehouse' || mine(r))) return;
+      out.push({ id: 'capex_recv_' + r.id + '_' + d.doc_no, type: 'capex_recv', icon: 'bi-box-seam', iconColor: '#059669',
+        title: mine(r) && role !== 'warehouse' ? 'Your CAPEX item arrived' : 'CAPEX item arrived', subtitle: 'CRF ' + r.crf_no + ' · ' + ls[0].description + (ls.length > 1 ? ' +' + (ls.length - 1) : ''),
+        meta: 'MRR ' + d.doc_no + ' · PO ' + d.po_no + ' · Requestor: ' + (r.requested_by || '—'), timestamp: d.created_at, link: 'capex.html', docNo: r.crf_no });
+    });
+  });
+  return out;
 }
 
 // ═══════════════════════════════════════════════════════════
