@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GEMCOR ERP — CAPEX &amp; Accountability</title>
+
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1e3a5f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="erp-design-system.css">
+<link rel="stylesheet" href="erp-styles.css">
+<link rel="stylesheet" href="erp-nav.css">
+<link rel="stylesheet" href="erp-notif.css">
+<link rel="stylesheet" href="capex.css">
+
+<script src="erp-theme.js"></script>
+<script src="erp-guard.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<script defer src="erp-config.js"></script>
+<script defer src="erp-supabase.js"></script>
+<script defer src="erp-nav.js"></script>
+<script defer src="capex-print.js"></script>
+<script defer src="capex.js"></script>
+<script defer src="notif-alerts.js"></script>
+<script defer src="notifications.js"></script>
+<script defer src="js/update.js"></script>
+</head>
+<body>
+
+<nav class="erp-topbar">
+  <div class="erp-topbar-left">
+    <img src="../gemcor-logo.png" alt="GEMCOR" class="erp-logo" onerror="this.style.display='none'">
+    <div>
+      <div class="erp-brand">GEMCOR ERP</div>
+      <div class="erp-brand-sub">CAPEX &amp; Accountability <span class="badge-live">LIVE</span></div>
+    </div>
+  </div>
+  <div id="erpNavBar"></div>
+  <div class="erp-topbar-right">
+    <div class="erp-health" id="erpHealthBadge">
+      <span class="dot dot-pending"></span>
+      <span id="erpHealthText">Checking...</span>
+    </div>
+    <button class="erp-btn-icon" onclick="cxLoad()" title="Refresh"><i class="bi bi-arrow-clockwise"></i></button>
+    <a href="stock-monitor.html" class="erp-btn-outline"><i class="bi bi-arrow-left"></i> <span>Stock Monitor</span></a>
+  </div>
+</nav>
+
+<div class="erp-container" id="cx-page">
+
+  <div class="erp-page-header">
+    <div>
+      <div class="erp-page-title"><i class="bi bi-clipboard2-check"></i><span>CAPEX &amp; Accountability</span></div>
+      <div class="erp-breadcrumb">
+        <a href="stock-monitor.html">Home</a><i class="bi bi-chevron-right"></i><span>Reports</span><i class="bi bi-chevron-right"></i><span>CAPEX &amp; Accountability</span>
+      </div>
+    </div>
+    <div class="cx-head-actions">
+      <select id="cxYear" class="erp-select" onchange="cxSetYear()" title="Year"></select>
+      <div class="dropdown cx-edit">
+        <button class="btn btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown"><i class="bi bi-printer"></i> Blank Forms</button>
+        <ul class="dropdown-menu dropdown-menu-end">
+          <li><button class="dropdown-item" onclick="cxPrintDialog('capex', null)"><i class="bi bi-file-earmark-text me-2"></i>Blank CAPEX Requisition Form</button></li>
+          <li><button class="dropdown-item" onclick="cxPrintDialog('acc', null)"><i class="bi bi-person-badge me-2"></i>Blank Accountability Form</button></li>
+        </ul>
+      </div>
+      <button class="btn btn-outline-primary cx-edit" onclick="cxOpenAcc(null)"><i class="bi bi-person-plus"></i> New Accountability</button>
+      <button class="btn btn-primary cx-edit" onclick="cxOpenReq(null)"><i class="bi bi-plus-lg"></i> New CAPEX Request</button>
+    </div>
+  </div>
+
+  <div class="alert alert-warning small py-2" id="cxSetup" style="display:none"></div>
+
+  <div class="erp-kpi-row cx-kpis">
+    <div class="erp-kpi-card kpi-blue"><div class="kpi-icon"><i class="bi bi-clipboard2-check"></i></div><div class="kpi-content">
+      <div class="kpi-label">CAPEX Requests</div><div class="kpi-value" id="cxKpiReq">—</div><div class="kpi-sub" id="cxKpiReqSub">&nbsp;</div></div></div>
+    <div class="erp-kpi-card kpi-amber"><div class="kpi-icon"><i class="bi bi-hourglass-split"></i></div><div class="kpi-content">
+      <div class="kpi-label">Not Yet Served</div><div class="kpi-value" id="cxKpiOpen">—</div><div class="kpi-sub" id="cxKpiOpenSub">&nbsp;</div></div></div>
+    <div class="erp-kpi-card kpi-green"><div class="kpi-icon"><i class="bi bi-cash-stack"></i></div><div class="kpi-content">
+      <div class="kpi-label">Purchased Amount</div><div class="kpi-value" id="cxKpiAmt">—</div><div class="kpi-sub" id="cxKpiAmtSub">&nbsp;</div></div></div>
+    <div class="erp-kpi-card kpi-red"><div class="kpi-icon"><i class="bi bi-person-badge"></i></div><div class="kpi-content">
+      <div class="kpi-label">Accountability Forms</div><div class="kpi-value" id="cxKpiAcc">—</div><div class="kpi-sub" id="cxKpiAccSub">&nbsp;</div></div></div>
+  </div>
+
+  <ul class="nav nav-pills cx-tabs mb-3">
+    <li class="nav-item"><button class="nav-link active" id="cxTab_req" onclick="cxSetTab('req')"><i class="bi bi-clipboard2-check me-1"></i>CAPEX Requests</button></li>
+    <li class="nav-item"><button class="nav-link" id="cxTab_acc" onclick="cxSetTab('acc')"><i class="bi bi-person-badge me-1"></i>Accountability</button></li>
+  </ul>
+
+  <!-- ═════ CAPEX REQUESTS ═════ -->
+  <div id="cxPane_req">
+    <div class="erp-card erp-filters-card" style="padding:16px 18px;margin-bottom:20px;">
+      <div class="erp-filters-row">
+        <div class="erp-search-wrap"><i class="bi bi-search"></i>
+          <input type="text" id="cxReqSearch" class="erp-search" placeholder="Search CRF no., name, item, PRF, PO, AF no...." oninput="cxRenderReq()"></div>
+        <select id="cxReqStatus" class="erp-select" onchange="cxRenderReq()">
+          <option value="">All Status</option><option value="OPEN">Not yet served</option>
+          <option>PENDING</option><option>APPROVED</option><option>FOR PROCUREMENT</option><option>ORDERED</option><option>DELIVERED</option><option>SERVED</option><option>CANCELLED</option>
+        </select>
+        <button class="erp-btn-clear" onclick="cxClearReqFilters()"><i class="bi bi-x-lg"></i> Clear</button>
+        <button class="erp-btn-outline-dark" onclick="cxExportReq()"><i class="bi bi-file-earmark-excel"></i> Export CSV</button>
+      </div>
+    </div>
+    <div class="erp-card erp-table-card">
+      <div class="erp-table-header">
+        <div><i class="bi bi-clipboard2-check me-2"></i><strong>CAPEX Request Monitoring</strong><span class="erp-table-subtitle">Latest first — click a row to open</span></div>
+        <span class="erp-badge" id="cxReqCount">0</span>
+      </div>
+      <div class="erp-table-wrap" style="max-height:66vh;">
+        <table class="erp-table cx-table" style="font-size:0.84rem;">
+          <thead><tr>
+            <th>CRF No.</th><th>Date Rqst'd</th><th>Name</th><th style="min-width:230px">Item/s</th><th>Purpose / Location</th>
+            <th>Approved</th><th>PRF #</th><th class="text-end">Amount</th><th>Released</th><th>AF #</th><th>Status</th><th class="text-center">Actions</th>
+          </tr></thead>
+          <tbody id="cxReqBody"><tr><td colspan="12" class="erp-empty"><div class="erp-spinner"></div></td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═════ ACCOUNTABILITY ═════ -->
+  <div id="cxPane_acc" style="display:none">
+    <div class="erp-card erp-filters-card" style="padding:16px 18px;margin-bottom:20px;">
+      <div class="erp-filters-row">
+        <div class="erp-search-wrap"><i class="bi bi-search"></i>
+          <input type="text" id="cxAccSearch" class="erp-search" placeholder="Search name, AF no., item, scan code, serial no...." oninput="cxRenderAcc()"></div>
+        <select id="cxAccStatus" class="erp-select" onchange="cxRenderAcc()">
+          <option value="">All Status</option><option value="ACTIVE">Active</option><option value="RETURNED">Returned</option><option value="CANCELLED">Cancelled</option>
+        </select>
+        <button class="erp-btn-clear" onclick="cxClearAccFilters()"><i class="bi bi-x-lg"></i> Clear</button>
+        <button class="erp-btn-outline-dark" onclick="cxExportAcc()"><i class="bi bi-file-earmark-excel"></i> Export CSV</button>
+      </div>
+    </div>
+    <div class="alert alert-info small py-2"><i class="bi bi-info-circle me-1"></i>Monitoring lang ito — <b>walang binabawas</b> sa stock o Fixed Assets. Makikita sa <a href="fixed-assets.html">Fixed Assets</a> kung kanino naka-account ang bawat item.</div>
+    <div class="erp-card erp-table-card">
+      <div class="erp-table-header">
+        <div><i class="bi bi-person-badge me-2"></i><strong>Accountability Forms</strong><span class="erp-table-subtitle">Latest first</span></div>
+        <span class="erp-badge" id="cxAccCount">0</span>
+      </div>
+      <div class="erp-table-wrap" style="max-height:66vh;">
+        <table class="erp-table cx-table" style="font-size:0.84rem;">
+          <thead><tr>
+            <th>AF No.</th><th>Date Issued</th><th>Name (Accountable)</th><th>Section</th><th style="min-width:230px">Items</th><th>CRF</th><th>Previous Owner</th><th>Status</th><th class="text-center">Actions</th>
+          </tr></thead>
+          <tbody id="cxAccBody"><tr><td colspan="9" class="erp-empty"><div class="erp-spinner"></div></td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="erp-footer">
+    <div>GEMCOR ERP — CAPEX &amp; Accountability v1.0.0</div>
+    <div>Monitoring only — does not affect stock, cost, or transactions</div>
+  </div>
+</div>
+
+<!-- ═════ CAPEX REQUEST MODAL ═════ -->
+<div class="modal fade" id="cxReqModal" tabindex="-1" data-bs-backdrop="static">
+  <div class="modal-dialog modal-xl modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi bi-clipboard2-check me-2"></i><span id="cxReqTitle">New CAPEX Request</span></h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <ul class="nav nav-tabs mb-3">
+          <li class="nav-item"><button class="nav-link active" id="rqTabForm" onclick="cxReqTab('form')">1 · Request Form</button></li>
+          <li class="nav-item"><button class="nav-link" id="rqTabTrack" onclick="cxReqTab('track')">2 · Procurement &amp; Release Tracking</button></li>
+        </ul>
+
+        <div id="rqPaneForm">
+          <div class="row g-3 mb-3">
+            <div class="col-md-3"><label class="form-label small fw-bold">CRF No.</label><input type="text" id="rqCrf" class="form-control" readonly placeholder="Auto-generated pagka-save"></div>
+            <div class="col-md-5"><label class="form-label small fw-bold" for="rqName">Name (Requested by)</label><input type="text" id="rqName" class="form-control" list="cxNameList" maxlength="120" autocomplete="off"></div>
+            <div class="col-md-4"><label class="form-label small fw-bold" for="rqLoc">Primary Location / SOF #</label><input type="text" id="rqLoc" class="form-control" maxlength="160"></div>
+            <div class="col-md-3"><label class="form-label small fw-bold" for="rqDate">Date Requested</label><input type="date" id="rqDate" class="form-control"></div>
+            <div class="col-md-3"><label class="form-label small fw-bold" for="rqNeed">Date Needed</label><input type="date" id="rqNeed" class="form-control"></div>
+            <div class="col-md-6"><label class="form-label small fw-bold">Type of Request</label>
+              <div class="cx-radios" id="rqTypeReq"></div></div>
+          </div>
+          <div class="mb-3"><label class="form-label small fw-bold">Type of CAPEX</label>
+            <div class="cx-radios" id="rqTypeCapex"></div>
+            <input type="text" id="rqCapexOther" class="form-control form-control-sm mt-2" style="max-width:340px;display:none" maxlength="120" placeholder="Please specify (Others)">
+          </div>
+
+          <datalist id="cxNameList"></datalist>
+          <div class="table-responsive">
+            <table class="table table-sm cx-lines mb-1">
+              <thead><tr><th style="width:4%">#</th><th style="width:44%">Description</th><th style="width:9%">Qty</th><th style="width:10%">Unit</th><th style="width:29%">Remarks</th><th style="width:4%"></th></tr></thead>
+              <tbody id="rqLines"></tbody>
+            </table>
+          </div>
+          <button type="button" class="btn btn-sm btn-outline-primary mb-3" onclick="cxAddReqLine()"><i class="bi bi-plus-lg"></i> Add item</button>
+          <div class="mb-3"><label class="form-label small fw-bold" for="rqPurpose">Purpose</label><textarea id="rqPurpose" class="form-control" rows="2" maxlength="400"></textarea></div>
+          <div class="row g-3">
+            <div class="col-md-4"><label class="form-label small fw-bold" for="rqChecked">Checked By (Department Manager)</label><input type="text" id="rqChecked" class="form-control" maxlength="80"></div>
+            <div class="col-md-4"><label class="form-label small fw-bold" for="rqNoted">Noted By (Asset Manager)</label><input type="text" id="rqNoted" class="form-control" maxlength="80"></div>
+            <div class="col-md-4"><label class="form-label small fw-bold" for="rqApprovedBy">Approved By (Top Management)</label><input type="text" id="rqApprovedBy" class="form-control" maxlength="80"></div>
+          </div>
+          <div class="form-text mt-2">Ang mga pangalan sa Checked/Noted/Approved ay optional — kung blangko, signature box lang ang lalabas sa print.</div>
+        </div>
+
+        <div id="rqPaneTrack" style="display:none">
+          <div class="row g-3 mb-3">
+            <div class="col-md-3"><label class="form-label small fw-bold" for="rqApproved">Date Approved</label><input type="date" id="rqApproved" class="form-control"></div>
+            <div class="col-md-3"><label class="form-label small fw-bold" for="rqSent">Date Sent to Procurement</label><input type="date" id="rqSent" class="form-control"></div>
+            <div class="col-md-3"><label class="form-label small fw-bold" for="rqPrf">PRF #</label><input type="text" id="rqPrf" class="form-control" maxlength="40" placeholder="e.g. PRF#25-711"></div>
+            <div class="col-md-3"><label class="form-label small fw-bold" for="rqStatus">Status</label>
+              <select id="rqStatus" class="form-select">
+                <option value="">Auto (from the dates)</option><option>PENDING</option><option>APPROVED</option><option>FOR PROCUREMENT</option><option>ORDERED</option><option>DELIVERED</option><option>SERVED</option><option>CANCELLED</option>
+              </select></div>
+          </div>
+          <div class="table-responsive">
+            <table class="table table-sm cx-lines mb-1">
+              <thead><tr><th style="width:21%">Item</th><th style="width:12%">P.O</th><th style="width:11%">Unit Price</th><th style="width:7%" class="text-end">Amount</th><th style="width:12%">Date Purchased</th><th style="width:12%">Date Released</th><th style="width:12%">AF #</th><th style="width:13%">Accounted To</th></tr></thead>
+              <tbody id="rqTrack"></tbody>
+            </table>
+          </div>
+          <div class="mt-3"><label class="form-label small fw-bold" for="rqRemarks">Remarks</label><input type="text" id="rqRemarks" class="form-control" maxlength="240"></div>
+          <div class="form-text mt-2">Ang <b>AF #</b> at <b>Accounted To</b> ay awtomatikong napupunan kapag gumawa ka ng Accountability Form mula sa request na ito.</div>
+        </div>
+      </div>
+      <div class="modal-footer justify-content-between">
+        <div>
+          <button type="button" class="btn btn-outline-secondary" id="rqPrintBtn" onclick="cxPrintFromModal()"><i class="bi bi-printer"></i> Print CAPEX Form</button>
+          <button type="button" class="btn btn-outline-success" id="rqAccBtn" onclick="cxAccFromRequest()"><i class="bi bi-person-badge"></i> Create Accountability</button>
+        </div>
+        <div>
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+          <button type="button" class="btn btn-primary cx-edit" id="rqSaveBtn" onclick="cxSaveReq()"><i class="bi bi-check2-circle"></i> Save</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═════ ACCOUNTABILITY MODAL ═════ -->
+<div class="modal fade" id="cxAccModal" tabindex="-1" data-bs-backdrop="static">
+  <div class="modal-dialog modal-xl modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi bi-person-badge me-2"></i><span id="cxAccTitle">New Accountability Form</span></h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row g-3 mb-3">
+          <div class="col-md-2"><label class="form-label small fw-bold">NO. (AF)</label><input type="text" id="acNo" class="form-control" readonly placeholder="Auto"></div>
+          <div class="col-md-5"><label class="form-label small fw-bold" for="acName">Name (Accountable)</label><input type="text" id="acName" class="form-control" list="cxNameList" maxlength="120" autocomplete="off"></div>
+          <div class="col-md-3"><label class="form-label small fw-bold" for="acDate">Date Issued</label><input type="date" id="acDate" class="form-control"></div>
+          <div class="col-md-2"><label class="form-label small fw-bold" for="acCrf">CRF</label><input type="text" id="acCrf" class="form-control" maxlength="30" list="cxCrfList"><datalist id="cxCrfList"></datalist></div>
+          <div class="col-md-4"><label class="form-label small fw-bold" for="acSection">Section</label><input type="text" id="acSection" class="form-control" maxlength="100"></div>
+          <div class="col-md-4"><label class="form-label small fw-bold" for="acPrev">Previous Owner</label><input type="text" id="acPrev" class="form-control" list="cxNameList" maxlength="120"></div>
+          <div class="col-md-4"><label class="form-label small fw-bold" for="acPrep">Prepared By</label><input type="text" id="acPrep" class="form-control" maxlength="80"></div>
+        </div>
+        <div class="table-responsive">
+          <table class="table table-sm cx-lines mb-1">
+            <thead><tr><th style="width:4%">#</th><th style="width:16%">Scan Code</th><th style="width:30%">Description</th><th style="width:17%">Model</th><th style="width:19%">SN</th><th style="width:8%">Qty</th><th style="width:4%"></th></tr></thead>
+            <tbody id="acLines"></tbody>
+          </table>
+        </div>
+        <button type="button" class="btn btn-sm btn-outline-primary mb-2" onclick="cxAddAccLine()"><i class="bi bi-plus-lg"></i> Add item</button>
+        <div class="form-text mb-3"><i class="bi bi-upc-scan"></i> I-scan o i-type ang item code (Enter) para kunin ang description mula sa Item Catalog, o mag-type ng sariling description. Hanggang 8 lines ang kasya sa form; kapag mas marami, liliit nang kaunti ang print.</div>
+        <div class="row g-3">
+          <div class="col-md-4"><label class="form-label small fw-bold" for="acNoted">Noted By</label><input type="text" id="acNoted" class="form-control" maxlength="80"></div>
+          <div class="col-md-8"><label class="form-label small fw-bold" for="acRemarks">Remarks (hindi nasa print)</label><input type="text" id="acRemarks" class="form-control" maxlength="240"></div>
+        </div>
+      </div>
+      <div class="modal-footer justify-content-between">
+        <div><button type="button" class="btn btn-outline-secondary" id="acPrintBtn" onclick="cxPrintAccFromModal()"><i class="bi bi-printer"></i> Print</button></div>
+        <div>
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+          <button type="button" class="btn btn-primary cx-edit" id="acSaveBtn" onclick="cxSaveAcc()"><i class="bi bi-check2-circle"></i> Save</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═════ PRINT OPTIONS ═════ -->
+<div class="modal fade" id="cxPrintModal" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title"><i class="bi bi-printer me-2"></i><span id="pmTitle">Print</span></h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body">
+        <div id="pmLayoutWrap" class="mb-3">
+          <label class="form-label small fw-bold">Layout</label>
+          <label class="cx-opt"><input type="radio" name="pmLayout" value="two" checked onchange="cxPmLayout()"><span><b>2 copies sa isang buong bond paper</b><small>Dalawang magkapareho (itaas at ibaba) + cut line. Isang print = 2 copies.</small></span></label>
+          <label class="cx-opt"><input type="radio" name="pmLayout" value="half" onchange="cxPmLayout()"><span><b>Half bond paper</b><small>Isang copy bawat half sheet. Ilagay ang half-bond sa printer.</small></span></label>
+        </div>
+        <div class="row g-3">
+          <div class="col-6"><label class="form-label small fw-bold" for="pmPaper">Paper size</label>
+            <select id="pmPaper" class="form-select" onchange="cxPmChanged()"><option value="a4">A4</option><option value="letter">Letter (short bond)</option><option value="legal">Legal (long bond)</option></select></div>
+          <div class="col-6" id="pmCopiesWrap"><label class="form-label small fw-bold" for="pmCopies" id="pmCopiesLbl">Number of copies</label>
+            <input type="number" id="pmCopies" class="form-control" min="1" max="10" value="2"></div>
+        </div>
+        <div class="alert alert-secondary small mt-3 mb-0" id="pmHelp"></div>
+      </div>
+      <div class="modal-footer"><button class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary" onclick="cxPmGo()"><i class="bi bi-printer"></i> Print</button></div>
+    </div>
+  </div>
+</div>
+
+<div class="toast-container position-fixed bottom-0 end-0 p-3">
+  <div id="erpToast" class="toast erp-toast"><div class="toast-body" id="erpToastBody">Message</div></div>
+</div>
+</body>
+</html>
