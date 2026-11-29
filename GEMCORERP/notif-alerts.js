@@ -18,7 +18,8 @@
     // notification type (from notifications.js) -> sound name.
     // A type that is missing here never alerts; it stays bell-only (e.g. new_prf).
     sounds: { new_request: 'request', completed: 'done', partial: 'partial',
-             stock_out: 'alarm', stock_conflict: 'alarm', stock_low: 'low', ar_attached: 'done' },
+             stock_out: 'alarm', stock_conflict: 'alarm', stock_low: 'low', ar_attached: 'done',
+             capex_pending: 'request', capex_proc: 'request', capex_appr: 'done', capex_recv: 'done' },
     summaryAbove: 3,     // more fresh items than this => one summary toast per type
     maxToasts: 4,
     toastMs: 9000,
@@ -270,6 +271,10 @@
                 : type === 'stock_low'      ? c + ' item(s) below buffer'
                 : type === 'stock_conflict' ? c + ' stock conflict(s)'
                 : type === 'ar_attached'   ? c + ' scrap sales got an AR No.'
+                : type === 'capex_pending' ? c + ' CAPEX waiting for approval'
+                : type === 'capex_proc'    ? c + ' approved CAPEX need PRF / PO'
+                : type === 'capex_appr'    ? c + ' CAPEX decision(s)'
+                : type === 'capex_recv'    ? c + ' CAPEX item(s) arrived'
                 : type === 'new_request' ? c + ' new requests'
                 : type === 'completed'   ? c + ' requests served'
                 : c + ' requests partially served';
