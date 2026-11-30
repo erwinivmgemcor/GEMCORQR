@@ -1537,13 +1537,32 @@ window.erpOpenDeactivatedModal = async function() {
   tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4"><div class="erp-spinner" style="margin:0 auto;"></div></td></tr>';
   
   try {
-    var rows = await erpFetch('erp_items', 'select=item_code,description,category,location&is_deleted=eq.true&limit=1000');
-    
-    if (!rows || rows.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-muted"><i class="bi bi-inbox fs-3 d-block mb-2"></i>No deactivated items found.</td></tr>';
+    var rows = await erpFetchAll('erp_items', 'select=item_code,description,category,location&is_deleted=eq.true&order=item_code.asc');   // lahat (hindi lang 1000) para kumpleto ang search
+    window._erpDeactRows = rows || [];
+    erpDeactFilter();
+    var si = document.getElementById('erpDeactSearch'); if (si) setTimeout(function() { si.focus(); }, 300);
+  } catch(err) {
+    console.error('[erpOpenDeactivatedModal]', err);
+    tbody.innerHTML = '<tr><td colspan="5" class="text-center text-danger py-4">Failed to load: ' + erpEsc(err.message) + '</td></tr>';
+  }
+};
+
+// Search sa loob ng Deactivated Items (code / description / category / location; lahat ng salita dapat tumugma)
+window.erpDeactFilter = function() {
+  var tbody = document.getElementById('erpDeactivatedBody'); if (!tbody) return;
+  var all = window._erpDeactRows || [], cnt = document.getElementById('erpDeactCount');
+  var q = String((document.getElementById('erpDeactSearch') || {}).value || '').toLowerCase().trim();
+  var toks = q ? q.split(/\s+/) : [];
+  var rows = !toks.length ? all : all.filter(function(it) {
+    var hay = (String(it.item_code || '') + ' ' + String(it.description || '') + ' ' + String(it.category || '') + ' ' + String(it.location || '')).toLowerCase();
+    return toks.every(function(t) { return hay.indexOf(t) !== -1; });
+  });
+  if (cnt) cnt.textContent = toks.length ? rows.length + ' of ' + all.length : all.length + ' items';
+  try {
+    if (!rows.length) {
+      tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-muted"><i class="bi bi-inbox fs-3 d-block mb-2"></i>' + (all.length ? 'No match for "' + erpEsc(q) + '".' : 'No deactivated items found.') + '</td></tr>';
       return;
     }
-    
     var html = '';
     rows.forEach(function(it) {
       var safeCode = String(it.item_code).replace(/'/g, "\\'");
@@ -1560,10 +1579,9 @@ window.erpOpenDeactivatedModal = async function() {
       '</tr>';
     });
     tbody.innerHTML = html;
-    
   } catch(err) {
-    console.error('[erpOpenDeactivatedModal]', err);
-    tbody.innerHTML = '<tr><td colspan="5" class="text-center text-danger py-4">Failed to load: ' + erpEsc(err.message) + '</td></tr>';
+    console.error('[erpDeactFilter]', err);
+    tbody.innerHTML = '<tr><td colspan="5" class="text-center text-danger py-4">Failed: ' + erpEsc(err.message) + '</td></tr>';
   }
 };
 
