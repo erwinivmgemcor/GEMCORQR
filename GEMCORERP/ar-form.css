@@ -1,0 +1,64 @@
+/* GEMCOR ERP — CAPEX & Accountability (scoped to #ar-page and its modals) */
+#ar-page .erp-kpi-card { position:relative; overflow:hidden; border:1px solid #e5eaf2; border-radius:16px; background:#fff; box-shadow:0 1px 2px rgba(15,23,42,.04),0 8px 24px -12px rgba(30,58,95,.18); }
+#ar-page .erp-kpi-card::before { content:""; position:absolute; left:0; top:0; bottom:0; width:5px; background:#2563eb; }
+#ar-page .erp-kpi-card.kpi-green::before { background:#059669; } #ar-page .erp-kpi-card.kpi-amber::before { background:#f59e0b; } #ar-page .erp-kpi-card.kpi-red::before { background:#dc2626; }
+#ar-page .erp-kpi-card .kpi-value { font-size:1.6rem; font-weight:800; letter-spacing:-.02em; color:#0f172a; }
+#ar-page .erp-kpi-card .kpi-label { font-weight:700; letter-spacing:.06em; }
+.ar-kpis { grid-template-columns:repeat(4,1fr) !important; margin-bottom:20px; }
+@media (max-width:900px) { .ar-kpis { grid-template-columns:repeat(2,1fr) !important; } }
+.ar-head-actions { display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap; }
+.ar-tabs .nav-link { font-size:.88rem; font-weight:700; }
+.ar-table tbody tr { cursor:pointer; } .ar-table tbody tr:hover { background:#f8fafc; }
+.ar-table td.num, .ar-table th.num { text-align:right; font-variant-numeric:tabular-nums; }
+.ar-table thead th { position:sticky; top:0; z-index:1; white-space:nowrap; }
+.ar-no { font-weight:800; color:#1e3a5f; white-space:nowrap; }
+.ar-chip { display:inline-block; margin:1px 3px 1px 0; padding:2px 9px; border-radius:99px; font-size:.74rem; font-weight:600; color:#1e3a5f; background:#e0ecff; max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:middle; }
+.ar-chip.more { background:#f1f5f9; color:#64748b; }
+.ar-st { display:inline-block; padding:2px 10px; border-radius:99px; font-size:.72rem; font-weight:800; white-space:nowrap; letter-spacing:.02em; }
+.ar-st.PENDING { background:#fee2e2; color:#991b1b; } .ar-st.APPROVED { background:#fef3c7; color:#92400e; }
+.ar-st.FORPROCUREMENT { background:#e0ecff; color:#1d4ed8; } .ar-st.ORDERED { background:#ede9fe; color:#5b21b6; }
+.ar-st.DELIVERED { background:#cffafe; color:#155e75; } .ar-st.SERVED, .ar-st.ACTIVE { background:#dcfce7; color:#166534; }
+.ar-st.CANCELLED, .ar-st.RETURNED { background:#e2e8f0; color:#475569; }
+.ar-lines th { font-size:.74rem; text-transform:uppercase; letter-spacing:.03em; color:#475569; white-space:nowrap; }
+.ar-lines td { vertical-align:middle; } .ar-lines .form-control { padding:.25rem .45rem; font-size:.85rem; }
+.ar-radios { display:flex; flex-wrap:wrap; gap:6px 18px; }
+.ar-radios label { display:inline-flex; align-items:center; gap:6px; font-size:.88rem; cursor:pointer; }
+.ar-opt { display:flex; gap:10px; align-items:flex-start; padding:10px 12px; border:1px solid #e5eaf2; border-radius:10px; margin-bottom:8px; cursor:pointer; }
+.ar-opt:hover { background:#f8fafc; } .ar-opt small { display:block; color:#64748b; }
+.ar-opt input { margin-top:4px; }
+body.ar-readonly .ar-edit { display:none !important; }
+
+/* workflow roles */
+body.ar-readonly .ar-new, body.ar-readonly .ar-wh { display:none !important; }
+body.ar-role-production .ar-wh, body.ar-role-procurement .ar-wh, body.ar-role-production .ar-wh-kpi, body.ar-role-production #cxTab_acc, body.ar-role-production #cxPane_acc { display:none !important; }
+.ar-st.REJECTED { background:#fee2e2; color:#7f1d1d; }
+.ar-recv { font-size:.74rem; font-weight:700; color:#166534; white-space:nowrap; }
+
+/* approval chain (Department Manager -> Asset Manager -> Top Management) */
+.ar-chain { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+@media (max-width:640px) { .ar-chain { grid-template-columns:1fr; } }
+.ar-step { display:flex; flex-direction:column; gap:1px; padding:8px 10px; border-radius:10px; background:#fff; border:1px solid #e5eaf2; font-size:.8rem; position:relative; padding-left:30px; }
+.ar-step > i { position:absolute; left:9px; top:10px; font-size:.95rem; color:#94a3b8; }
+.ar-step b { font-weight:800; color:#1e3a5f; } .ar-step span { color:#475569; }
+.ar-step.done { border-color:#86efac; background:#f0fdf4; } .ar-step.done > i { color:#16a34a; }
+.ar-step.cur { border-color:#f59e0b; background:#fffbeb; box-shadow:0 0 0 2px #fde68a inset; } .ar-step.cur > i { color:#d97706; }
+.ar-step.rej { border-color:#fca5a5; background:#fef2f2; } .ar-step.rej > i { color:#dc2626; }
+
+/* ===== AR module additions ===== */
+.ar-st.VOID { background:#e2e8f0; color:#475569; text-decoration:line-through; }
+.ar-table tr.ar-voidrow td { opacity:.55; }
+.ar-lines textarea.form-control { resize:vertical; min-height:32px; line-height:1.25; }
+.ar-lines td.ar-ops { white-space:nowrap; text-align:right; }
+.ar-lines td.ar-ops .btn { padding:.1rem .35rem; }
+.ar-dsg-wrap { display:grid; grid-template-columns:minmax(330px,420px) 1fr; gap:16px; align-items:start; }
+@media (max-width:1100px) { .ar-dsg-wrap { grid-template-columns:1fr; } }
+.ar-dsg-prev { position:sticky; top:0; background:#e9edf3; border:1px solid #d5dbe6; border-radius:12px; padding:12px; overflow:hidden; }
+.ar-dsg-prev .ar-sheet { width:190mm; background:#fff; margin:0 auto; box-shadow:0 2px 14px rgba(15,23,42,.18); }
+.ar-dsg-list .ar-row { display:grid; gap:6px; align-items:center; margin-bottom:6px; }
+.ar-dsg-list .ar-row .form-control, .ar-dsg-list .ar-row .form-select { padding:.2rem .4rem; font-size:.82rem; }
+.ar-sec { font-size:.72rem; text-transform:uppercase; letter-spacing:.06em; font-weight:800; color:#64748b; margin:14px 0 6px; }
+.ar-pick { position:relative; }
+.ar-pick .ar-pick-list { position:absolute; z-index:50; left:0; right:0; top:100%; background:#fff; border:1px solid #cbd5e1; border-radius:8px; box-shadow:0 8px 24px rgba(15,23,42,.16); max-height:260px; overflow:auto; }
+.ar-pick .ar-pick-list button { display:block; width:100%; text-align:left; border:0; background:none; padding:6px 10px; font-size:.84rem; }
+.ar-pick .ar-pick-list button:hover { background:#f1f5f9; }
+.ar-log { font-size:.78rem; max-height:140px; overflow:auto; border:1px solid #e5eaf2; border-radius:8px; padding:6px 10px; background:#f8fafc; }

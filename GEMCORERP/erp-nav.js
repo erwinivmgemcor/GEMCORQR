@@ -247,6 +247,13 @@
           roles: ['warehouse', 'finance', 'procurement', 'production', 'management', 'dev']
         },
         {
+          id: 'ar-form',
+          label: 'AR (Acknowledgement Receipt)',
+          icon: 'bi-receipt-cutoff',
+          href: 'ar-form.html',
+          roles: ['warehouse', 'management', 'dev']
+        },
+        {
           id: 'scrap-monitor',
           label: 'Scrap Monitoring',
           icon: 'bi-recycle',
@@ -398,6 +405,7 @@
     'aging-monitor': 'Aging Monitor',
     'fixed-assets': 'Fixed Assets',
     'capex': 'CAPEX & Accountability',
+    'ar-form': 'AR (Acknowledgement Receipt)',
     'scrap-monitor': 'Scrap Monitoring',
     'usage-entry': 'Usage Entry',
     'process-history': 'Process History',
