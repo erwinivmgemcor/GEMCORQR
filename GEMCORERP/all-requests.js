@@ -41,6 +41,8 @@ var _allRequests = {
   allDocs: [],
   filteredDocs: [],
   currentPage: 1,
+  sortField: 'series',   // 'series' (numero ng doc no.) | 'date'
+  sortDir: 'desc',       // 'desc' = pinakabago muna
   pageSize: 30,
   searchTimer: null,
   currentDoc: null
@@ -463,6 +465,35 @@ async function allRequestsRender() {
   if (changed) allRequestsRenderNow();
 }
 
+// ── SORT: series number ng doc no. (hal. MRIF0022707-fabrication → 22707) o petsa; desc = pinakabago muna ──
+function arSeriesNo(docNo) { var m = /(\d+)/.exec(String(docNo || '')); return m ? parseInt(m[1], 10) : -1; }
+function allRequestsSortDocs(arr) {
+  var dir = _allRequests.sortDir === 'asc' ? 1 : -1, byDate = _allRequests.sortField === 'date';
+  var ts = function(d) { var t = d.created_at ? Date.parse(d.created_at) : 0; return isNaN(t) ? 0 : t; };
+  arr.sort(function(a, b) {
+    var c;
+    if (byDate) c = ts(a) - ts(b) || arSeriesNo(a.doc_no) - arSeriesNo(b.doc_no);
+    else c = arSeriesNo(a.doc_no) - arSeriesNo(b.doc_no) || ts(a) - ts(b);
+    return (c || String(a.doc_no || '').localeCompare(String(b.doc_no || ''))) * dir;
+  });
+  return arr;
+}
+function allRequestsSortUi() {
+  var f = document.getElementById('allSortField'), l = document.getElementById('allSortDirLabel'), b = document.getElementById('allSortDirBtn');
+  var desc = _allRequests.sortDir !== 'asc';
+  if (f) f.value = _allRequests.sortField;
+  if (l) l.textContent = desc ? 'Latest first' : 'Oldest first';
+  if (b) b.querySelector('i').className = 'bi ' + (desc ? 'bi-sort-numeric-down-alt' : 'bi-sort-numeric-down');
+}
+function allRequestsSetSort() {
+  var f = document.getElementById('allSortField'); if (f) _allRequests.sortField = f.value === 'date' ? 'date' : 'series';
+  try { localStorage.setItem('ar_all_sort', JSON.stringify({ f: _allRequests.sortField, d: _allRequests.sortDir })); } catch (e) {}
+  _allRequests.currentPage = 1; allRequestsSortUi(); allRequestsRenderNow();
+}
+function allRequestsToggleSortDir() { _allRequests.sortDir = _allRequests.sortDir === 'asc' ? 'desc' : 'asc'; allRequestsSetSort(); }
+(function() { try { var s = JSON.parse(localStorage.getItem('ar_all_sort') || 'null'); if (s) { if (s.f === 'date' || s.f === 'series') _allRequests.sortField = s.f; if (s.d === 'asc' || s.d === 'desc') _allRequests.sortDir = s.d; } } catch (e) {} })();
+document.addEventListener('DOMContentLoaded', allRequestsSortUi);
+
 function allRequestsRenderNow() {
   var tbody = document.getElementById('allTableBody');
   if (!tbody) return;
@@ -490,6 +521,8 @@ function allRequestsRenderNow() {
            sofS.indexOf(search) !== -1 || projS.indexOf(search) !== -1 || rmkS.indexOf(search) !== -1;
   });
   
+  allRequestsSortDocs(_allRequests.filteredDocs);
+
   var total = _allRequests.filteredDocs.length;
   var start = (_allRequests.currentPage - 1) * _allRequests.pageSize;
   var end = Math.min(start + _allRequests.pageSize, total);
