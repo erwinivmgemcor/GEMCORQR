@@ -1262,6 +1262,13 @@
         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
       </div>
       <div class="modal-body p-0">
+        <div class="d-flex align-items-center gap-2 px-3 py-2 border-bottom bg-white">
+          <div class="position-relative flex-grow-1">
+            <i class="bi bi-search position-absolute" style="left:10px;top:50%;transform:translateY(-50%);color:#94a3b8;"></i>
+            <input type="search" id="erpDeactSearch" class="form-control form-control-sm" style="padding-left:32px;" placeholder="Search item code, description, category, location…" autocomplete="off" oninput="erpDeactFilter()">
+          </div>
+          <span class="small text-muted text-nowrap" id="erpDeactCount"></span>
+        </div>
         <div class="table-responsive" style="max-height: 60vh;">
           <table class="erp-table" style="font-size:0.85rem;">
             <thead class="sticky-top table-light">
