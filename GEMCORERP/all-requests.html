@@ -233,7 +233,15 @@ tr.ar-mine td:first-child{box-shadow:inset 4px 0 0 #0ea5e9;}
         <strong>Request Queue</strong>
         <span class="erp-table-subtitle">All production requests</span>
       </div>
-      <div style="min-width: 150px;"></div>
+      <div class="d-flex align-items-center gap-2 justify-content-end" style="min-width: 150px;">
+        <select id="allSortField" class="form-select form-select-sm" style="width:auto;" onchange="allRequestsSetSort()" title="Sort by">
+          <option value="series">Series No.</option>
+          <option value="date">Date created</option>
+        </select>
+        <button type="button" class="erp-btn-outline-dark" id="allSortDirBtn" onclick="allRequestsToggleSortDir()" title="Palitan: pinakabago muna / pinakaluma muna">
+          <i class="bi bi-sort-numeric-down-alt"></i> <span id="allSortDirLabel">Latest first</span>
+        </button>
+      </div>
     </div>
 
     <div id="allAssignWarn" style="display:none;margin:0 0 12px;padding:10px 14px;border-radius:10px;font-size:0.9rem;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;"></div>
