@@ -194,6 +194,7 @@ function arOpenForm(id) {
   st.sigs.forEach(function (s, i) {
     if (!s.show) return;
     var v = r && r.sig_names && r.sig_names[i] != null ? r.sig_names[i] : s.name;
+    if (!r && /^\s*item released/i.test(s.label)) v = String(AR.full || AR.user || '').toUpperCase();   // bagong AR: ang user na gumagawa ang "Released By" (hindi na fixed na pangalan)
     sg += '<div class="col-md-4"><label class="form-label small fw-bold" for="arSig' + i + '">' + arEsc(String(s.label).replace(/:\s*$/, '')) + ' — pangalan sa print</label><input type="text" class="form-control" id="arSig' + i + '" data-i="' + i + '" maxlength="80" value="' + arEsc(v || '') + '"></div>';
   });
   arId('arSigRow').innerHTML = sg;
@@ -511,7 +512,7 @@ function arRenderDesigner() {
     }).join('') + '</div>' +
     '<button class="btn btn-sm btn-outline-primary mb-2" onclick="arDesAddSig()"><i class="bi bi-plus-lg"></i> Magdagdag ng pirma</button>' +
     arDesInp('Caption sa ilalim ng pirma', 'sigCaption', d.sigCaption) +
-    '<div class="form-text">Ang pangalan sa bawat AR ay puwedeng palitan sa mismong form; ang nasa taas ay ang default (hal. ANGEL BAYLE para sa Item Released By).</div>';
+    '<div class="form-text">Ang pangalan sa bawat AR ay puwedeng palitan sa mismong form; ang nasa taas ay ang default. Ang "Item Released By" sa bagong AR ay awtomatikong ang pangalan ng user na gumagawa.</div>';
 
   h += '<div class="ar-sec">Itsura</div><div class="row g-2">' +
     arDesSel('Font', 'font', d.font, ARP_FONTS.map(function (f) { return [f, f]; }), 'col-6') +
