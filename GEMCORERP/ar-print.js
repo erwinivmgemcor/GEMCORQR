@@ -43,7 +43,7 @@ function arpDefaults() {
     sigCaption: 'Signature Over Printed Name/Date',
     footer: '',
     font: 'Comic Sans MS', size: 9.5, titleSize: 19, bandColor: '#C9DAF8', noColor: '#dc2626',
-    rowMm: 6, blankRows: 0, showLogo: true, logoMm: 20, border: true,
+    rowMm: 6, blankRows: 0, showLogo: true, logoMm: 15, border: true,
     print: { layout: 'auto', paper: 'a4', copies: 2 }
   };
 }
@@ -78,10 +78,10 @@ function arpFormCss(st) {
   return '' +
   '.arf{box-sizing:border-box;font-family:' + arpFontCss(st.font) + ';font-size:' + st.size + 'pt;color:#000;background:#fff;padding:2.2mm 3.2mm 2mm;line-height:1.25;' + (st.border ? 'border:1.3px solid #000;' : '') + '-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
   '.arf *{box-sizing:border-box}' +
-  '.arf .top{display:flex;align-items:center;gap:3mm}' +
-  '.arf .top img{display:block;height:' + st.logoMm + 'mm;width:auto}' +
-  '.arf .ttl{flex:1;text-align:center;font-weight:700;font-size:' + st.titleSize + 'pt;line-height:1.1;letter-spacing:.02em}' +
-  '.arf .rt{min-width:34mm;text-align:center}.arf .rt .k{font-size:' + Math.max(7, st.size - 1) + 'pt;font-weight:700}.arf .rt .no{font-size:' + (st.titleSize - 1) + 'pt;font-weight:700;color:' + no + ';line-height:1.05}.arf .rt .dt{font-weight:700;border-bottom:1px solid #000;min-height:4.6mm;margin-top:.4mm}' +
+  '.arf .top{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:3mm}' +
+  '.arf .top img{display:block;height:' + st.logoMm + 'mm;width:auto;max-width:100%;object-fit:contain;justify-self:start}' +
+  '.arf .ttl{text-align:center;font-weight:700;font-size:' + st.titleSize + 'pt;line-height:1.1;letter-spacing:.02em}' +
+  '.arf .rt{min-width:34mm;text-align:center;justify-self:end}.arf .rt .k{font-size:' + Math.max(7, st.size - 1) + 'pt;font-weight:700}.arf .rt .no{font-size:' + (st.titleSize - 1) + 'pt;font-weight:700;color:' + no + ';line-height:1.05}.arf .rt .dt{font-weight:700;border-bottom:1px solid #000;min-height:4.6mm;margin-top:.4mm}' +
   '.arf .band{background:' + band + ';font-weight:700;padding:.7mm 2mm;margin-top:2mm;border:1px solid #000}' +
   '.arf .fields{display:grid;grid-template-columns:repeat(12,1fr);column-gap:3mm;row-gap:1.3mm;margin-top:1.6mm}' +
   '.arf .fld{display:flex;align-items:flex-end;gap:1.5mm;min-width:0}.arf .fld .l{font-weight:700;white-space:nowrap}' +
@@ -139,7 +139,7 @@ function arpForm(st, rec, lines, logo, pg) {
   }).join('');
   var foot = (st.footer || (pg && pg.n > 1)) ? '<div class="ft"><span>' + arpEsc(st.footer) + '</span><span>' + (pg && pg.n > 1 ? 'Page ' + pg.i + '/' + pg.n : '') + '</span></div>' : '';
   return '<div class="arf">' +
-    '<div class="top">' + (st.showLogo && logo ? '<img src="' + arpEsc(logo) + '" alt="GEMCOR">' : '') +
+    '<div class="top">' + (st.showLogo && logo ? '<img src="' + arpEsc(logo) + '" alt="GEMCOR">' : '<div></div>') +
       '<div class="ttl">' + arpEsc(st.title) + '</div>' +
       '<div class="rt"><div class="k">' + arpEsc(st.noLabel) + '</div><div class="no">' + arpEsc(rec.ar_no == null ? '' : rec.ar_no) + '</div><div class="k" style="margin-top:1mm">' + arpEsc(st.dateLabel) + '</div><div class="dt">' + arpEsc(arpDate(rec.ar_date)) + '</div></div></div>' +
     (st.showBand ? '<div class="band">' + arpEsc(st.band) + '</div>' : '') +
