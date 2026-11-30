@@ -7,7 +7,7 @@
 //  - Background sync support
 // ============================================================
 
-const CACHE_VERSION = '5.0.20';
+const CACHE_VERSION = '5.0.21';
 const STATIC_CACHE = `gemcor-erp-static-v${CACHE_VERSION}`;
 const RUNTIME_CACHE = `gemcor-erp-runtime-v${CACHE_VERSION}`;
 const OFFLINE_URL = '/GEMCORQR/GEMCORERP/offline.html';
@@ -178,7 +178,24 @@ self.addEventListener('fetch', function(event) {
     return;
   }
   
-  // For other GET requests — stale-while-revalidate
+  // Code files (JS / CSS / JSON): NETWORK-FIRST so a new GitHub upload is used right away (no extra refresh needed).
+  // The cached copy is only used when offline.
+  if (/\.(js|css|json)(\?|$)/i.test(url)) {
+    event.respondWith(
+      fetch(event.request).then(function(response) {
+        if (response && response.status === 200) {
+          var copy = response.clone();
+          caches.open(RUNTIME_CACHE).then(function(cache) { cache.put(event.request, copy).catch(function() {}); });
+        }
+        return response;
+      }).catch(function() {
+        return caches.match(event.request);
+      })
+    );
+    return;
+  }
+
+  // Images and other files — stale-while-revalidate
   event.respondWith(
     caches.open(RUNTIME_CACHE).then(function(cache) {
       return cache.match(event.request).then(function(cached) {
