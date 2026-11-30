@@ -68,7 +68,7 @@
           var m = ((init && init.method) || (input && input.method) || 'GET').toUpperCase();
           // Scrap Monitoring: Finance may only PATCH a sale (to attach the AR No.) — no create / delete
           var scrapAr = _getCurrentPage() === 'scrap-monitor.html' && m === 'PATCH' && /\/rest\/v1\/erp_scrap_sales\?id=eq\.\d+/.test(url);
-          // CAPEX: Procurement may PATCH request / item lines (PRF, PO, status); the Asset Manager's approval is also a PATCH. No create / delete.
+          // CAPEX: an approver's decision is a PATCH on the request + a POST to the approval log (the database enforces the order Dept Manager -> Asset Manager -> Top Management). No create / delete.
           var capexPatch = _getCurrentPage() === 'capex.html' && ((m === 'PATCH' && /\/rest\/v1\/erp_capex_(requests|lines|settings)\?/.test(url)) || (m === 'POST' && /\/rest\/v1\/erp_capex_approvals(\?|$)/.test(url)));
           // TICKETS: any role may file a ticket and comment (POST only). Status changes (PATCH) are Dev-only and Dev is never read-only on tickets.html.
           var ticketPost = m === 'POST' && /\/rest\/v1\/erp_ticket(s|_comments)(\?|$)/.test(url);

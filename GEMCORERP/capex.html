@@ -26,6 +26,7 @@
 <script defer src="erp-supabase.js"></script>
 <script defer src="erp-nav.js"></script>
 <script defer src="capex-print.js"></script>
+<script defer src="erp-docno-format.js"></script>
 <script defer src="capex-match.js"></script>
 <script defer src="capex.js"></script>
 <script defer src="notif-alerts.js"></script>
@@ -64,7 +65,7 @@
     </div>
     <div class="cx-head-actions">
       <select id="cxYear" class="erp-select" onchange="cxSetYear()" title="Year"></select>
-      <span id="cxAmChip" class="badge bg-light text-dark border align-self-center" style="display:none" title="Siya lang ang makaka-approve ng CAPEX request"></span>
+      <span id="cxAmChip" class="badge bg-light text-dark border align-self-center" style="display:none" title="Pagkakasunod-sunod ng approval: Department Manager → Asset Manager → Top Management"></span>
       <div class="dropdown cx-wh">
         <button class="btn btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown"><i class="bi bi-printer"></i> Blank Forms</button>
         <ul class="dropdown-menu dropdown-menu-end">
@@ -173,7 +174,7 @@
       <div class="modal-body">
         <ul class="nav nav-tabs mb-3">
           <li class="nav-item"><button class="nav-link active" id="rqTabForm" onclick="cxReqTab('form')">1 · Request Form</button></li>
-          <li class="nav-item"><button class="nav-link" id="rqTabTrack" onclick="cxReqTab('track')">2 · Procurement &amp; Release Tracking</button></li>
+          <li class="nav-item"><button class="nav-link" id="rqTabTrack" onclick="cxReqTab('track')">2 · PRF &amp; Release Tracking</button></li>
         </ul>
         <div id="rqApprInfo" class="alert py-2 small" style="display:none"></div>
 
@@ -201,12 +202,16 @@
           </div>
           <button type="button" class="btn btn-sm btn-outline-primary mb-3" onclick="cxAddReqLine()"><i class="bi bi-plus-lg"></i> Add item</button>
           <div class="mb-3"><label class="form-label small fw-bold" for="rqPurpose">Purpose</label><textarea id="rqPurpose" class="form-control" rows="2" maxlength="400"></textarea></div>
+          <div class="row g-3 mb-3">
+            <div class="col-md-4"><label class="form-label small fw-bold" for="rqDept">Department</label><input type="text" id="rqDept" class="form-control" list="cxDeptList" maxlength="80" autocomplete="off" placeholder="Para malaman kung sinong Department Manager ang pipirma"></div>
+          </div>
+          <datalist id="cxDeptList"></datalist>
           <div class="row g-3">
             <div class="col-md-4"><label class="form-label small fw-bold" for="rqChecked">Checked By (Department Manager)</label><input type="text" id="rqChecked" class="form-control" maxlength="80"></div>
             <div class="col-md-4"><label class="form-label small fw-bold" for="rqNoted">Noted By (Asset Manager)</label><input type="text" id="rqNoted" class="form-control" maxlength="80"></div>
             <div class="col-md-4"><label class="form-label small fw-bold" for="rqApprovedBy">Approved By (Top Management)</label><input type="text" id="rqApprovedBy" class="form-control" maxlength="80"></div>
           </div>
-          <div class="form-text mt-2">Ang mga pangalan sa Checked/Noted/Approved ay optional — kung blangko, signature box lang ang lalabas sa print.</div>
+          <div class="form-text mt-2">Awtomatikong napupunan ang Checked / Noted / Approved kapag nag-approve ang bawat approver sa system (pagkatapos nilang pirmahan ang hard copy). Sa print, ang naka-set na approver ang nakasulat sa ilalim ng signature box.</div>
         </div>
 
         <div id="rqPaneTrack" style="display:none">
@@ -221,7 +226,7 @@
           </div>
           <div class="table-responsive">
             <table class="table table-sm cx-lines mb-1">
-              <thead><tr><th style="width:17%">Item</th><th style="width:10%">PRF #</th><th style="width:10%">P.O</th><th style="width:9%">Unit Price</th><th style="width:7%" class="text-end">Amount</th><th style="width:10%">Date Purchased</th><th style="width:11%">Received (MRR)</th><th style="width:10%">Date Released</th><th style="width:8%">AF #</th><th style="width:8%">Accounted To</th></tr></thead>
+              <thead><tr><th style="width:17%">Item</th><th style="width:10%">PRF #</th><th style="width:10%" title="Kusang napupunan galing sa MRR kapag dumating ang item">P.O (MRR)</th><th style="width:9%">Unit Price</th><th style="width:7%" class="text-end">Amount</th><th style="width:10%">Date Purchased</th><th style="width:11%">Received (MRR)</th><th style="width:10%">Date Released</th><th style="width:8%">AF #</th><th style="width:8%">Accounted To</th></tr></thead>
               <tbody id="rqTrack"></tbody>
             </table>
           </div>
@@ -236,12 +241,40 @@
         </div>
         <div id="rqApproveBox" style="display:none">
           <button type="button" class="btn btn-outline-danger" onclick="cxDecide('REJECTED')"><i class="bi bi-x-circle"></i> Reject</button>
-          <button type="button" class="btn btn-success" onclick="cxDecide('APPROVED')"><i class="bi bi-check-circle"></i> Approve</button>
+          <button type="button" class="btn btn-success" id="rqApproveBtn" onclick="cxDecide('APPROVED')"><i class="bi bi-check-circle"></i> Approve</button>
         </div>
         <div>
           <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
           <button type="button" class="btn btn-primary" id="rqSaveBtn" onclick="cxSaveReq()"><i class="bi bi-check2-circle"></i> Save</button>
         </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═════ APPROVERS (admin / Dev) ═════ -->
+<div class="modal fade" id="cxApprModal" tabindex="-1" data-bs-backdrop="static">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi bi-person-check me-2"></i>CAPEX Approvers</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="alert alert-info small py-2">Pagkakasunod-sunod: <b>Department Manager</b> → <b>Asset Manager</b> → <b>Top Management</b>. Pipirmahan muna nila ang hard copy, tapos sila mismo ang mag-a-approve dito sa system. Username ang ilagay (puwedeng higit sa isa, pinaghiwalay ng comma). Kapag blangko ang isang stage, admin lang ang makaka-approve nito.</div>
+        <div class="row g-3 mb-3">
+          <div class="col-md-6"><label class="form-label small fw-bold" for="apAm">Asset Manager (Noted By)</label><input type="text" id="apAm" class="form-control" maxlength="120" placeholder="username"></div>
+          <div class="col-md-6"><label class="form-label small fw-bold" for="apTop">Top Management (Approved By)</label><input type="text" id="apTop" class="form-control" maxlength="120" placeholder="username"></div>
+        </div>
+        <label class="form-label small fw-bold">Department Manager (Checked By) — isa bawat department</label>
+        <datalist id="apDeptList"></datalist>
+        <table class="table table-sm cx-lines mb-1"><thead><tr><th style="width:38%">Department</th><th>Username ng Department Manager</th><th style="width:5%"></th></tr></thead><tbody id="apDeptBody"></tbody></table>
+        <button type="button" class="btn btn-sm btn-outline-primary" onclick="_apDept.push({dept:'',user:''});cxRenderAp()"><i class="bi bi-plus-lg"></i> Add department</button>
+        <div class="form-text mt-2">Ang department ay dapat kapareho ng nakasulat sa user (User Management) ng nag-request, dahil iyon ang gagamitin sa pagpili ng Department Manager.</div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary" onclick="cxSaveApprovers()"><i class="bi bi-check2-circle"></i> Save approvers</button>
       </div>
     </div>
   </div>

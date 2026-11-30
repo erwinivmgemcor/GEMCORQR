@@ -38,6 +38,37 @@
     }
     return out;
   }
-  root.CXMatch = { tokens: tokens, score: score, allocate: allocate, itemQty: itemQty };
+  /* ── Matching key of a CAPEX line to an MRR ──
+     PRF# is typed by Warehouse in CAPEX; the MRR carries the same PRF# (comma-separated) and the PO no.
+     A line is linked to an MRR when they share a PRF# (preferred) or the same PO no. */
+  function prfKey(s) { return String(s || '').toUpperCase().replace(/\s+/g, '').replace(/^PRF#?/, ''); }
+  function prfList(s) { return String(s || '').split(/[,;]+/).map(prfKey).filter(Boolean); }
+  function poKey(s) { return String(s || '').toUpperCase().replace(/\s+/g, ''); }
+  function lineKeys(l) {   // l._req = its request (PRF# may be on the request or on the line)
+    var ks = {}, r = l._req || {};
+    prfList(l.prf_no).concat(prfList(r.prf_no)).forEach(function (p) { ks['P:' + p] = 1; });
+    var o = poKey(l.po_no); if (o) ks['O:' + o] = 1;
+    return Object.keys(ks);
+  }
+  function docKeys(d) {
+    var ks = prfList(d.prf_no).map(function (p) { return 'P:' + p; });
+    var o = poKey(d.po_no); if (o) ks.push('O:' + o);
+    return ks;
+  }
+  /* lines: CAPEX lines (each with ._req)   docs: MRR headers {doc_no, po_no, prf_no}
+     -> [{lines:[...], docs:[...]}]  (every MRR appears once, with the lines it belongs to) */
+  function group(lines, docs) {
+    var byKey = {}, groups = {};
+    (lines || []).forEach(function (l) { lineKeys(l).forEach(function (k) { (byKey[k] = byKey[k] || []).push(l); }); });
+    (docs || []).forEach(function (d) {
+      var seen = {}, arr = [];
+      docKeys(d).forEach(function (k) { (byKey[k] || []).forEach(function (l) { if (!seen[l.id]) { seen[l.id] = 1; arr.push(l); } }); });
+      if (!arr.length) return;
+      var sig = arr.map(function (l) { return l.id; }).sort(function (a, b) { return a - b; }).join(',');
+      (groups[sig] = groups[sig] || { lines: arr, docs: [] }).docs.push(d);
+    });
+    return Object.keys(groups).map(function (k) { return groups[k]; });
+  }
+  root.CXMatch = { tokens: tokens, score: score, allocate: allocate, itemQty: itemQty, prfKey: prfKey, prfList: prfList, poKey: poKey, lineKeys: lineKeys, docKeys: docKeys, group: group };
   if (typeof module !== 'undefined') module.exports = root.CXMatch;
 })(typeof window !== 'undefined' ? window : globalThis);

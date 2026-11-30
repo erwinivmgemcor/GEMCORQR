@@ -235,81 +235,92 @@ async function fetchWarehouseNotifications() {
 
 // ═══════════════════════════════════════════════════════════
 // CAPEX NOTIFICATIONS
-//   Asset Manager : requests waiting for approval
-//   Procurement   : approved requests that still need PRF / PO
-//   Requestor     : approved / rejected, and "your item arrived"
-//   Warehouse     : items arrived (an MRR carries the PO no. of a CAPEX line)
+//   Approvers   : request waiting for THEIR signature + approval (Dept Manager -> Asset Manager -> Top Management)
+//   Warehouse   : fully approved, waiting for the PRF #   |   items arrived (an MRR carries the PRF # / PO of a CAPEX line)
+//   Requestor   : approved / rejected, and "your item arrived"
+// Procurement is not part of CAPEX any more.
 // ═══════════════════════════════════════════════════════════
 async function fetchCapexNotifications() {
   var role = _notifState.userRole, user = String(_notifState.username || '').toLowerCase(), full = String(_notifState.userFullname || '').replace(/\s+/g, ' ').trim().toLowerCase();
-  if (['warehouse', 'production', 'procurement'].indexOf(role) === -1 && localStorage.getItem('ivm_isAdmin') !== 'true') {
-    // other roles only matter if they are the Asset Manager
-  }
-  var out = [], am = '';
-  try { var st = await erpFetch('erp_capex_settings', 'select=value&key=eq.asset_manager&limit=1'); am = String((st && st[0] && st[0].value) || '').trim().toLowerCase(); }
+  var out = [], set = {};
+  try { (await erpFetch('erp_capex_settings', 'select=key,value&key=in.(asset_manager,top_management,dept_managers)') || []).forEach(function (x) { set[x.key] = x.value || ''; }); }
   catch (e) { return out; }   // workflow SQL not installed
+  var dm = {}; try { dm = JSON.parse(set.dept_managers || '{}') || {}; } catch (e) { dm = {}; }
   var isAdmin = localStorage.getItem('ivm_isAdmin') === 'true';
-  var isAM = am ? (am === user || am === full) : isAdmin;
+  function list(v) { return String(v || '').split(/[,;]+/).map(function (x) { return x.replace(/\s+/g, ' ').trim().toLowerCase(); }).filter(Boolean); }
+  function isMe(l) { return l.some(function (x) { return x === user || (full && x === full); }); }
+  function approvers(r, stage) {
+    if (stage === 'ASSET') return list(set.asset_manager);
+    if (stage === 'TOP') return list(set.top_management);
+    var d = String(r.department || '').replace(/\s+/g, ' ').trim().toLowerCase(), v = '';
+    Object.keys(dm).forEach(function (k) { if (k.replace(/\s+/g, ' ').trim().toLowerCase() === d) v = dm[k]; });
+    return list(v);
+  }
+  var LABEL = { DEPT: 'Department Manager', ASSET: 'Asset Manager', TOP: 'Top Management' };
   var reqs = await erpFetch('erp_capex_requests',
-    'select=id,crf_no,requested_by,requested_by_user,created_by,status,approved_at,approval_note,created_at,erp_capex_lines(id,description,qty,po_no,date_received)' +
+    'select=id,crf_no,requested_by,requested_by_user,created_by,department,status,prf_no,approved_at,approval_note,created_at,dept_approved_at,am_approved_at,top_approved_at,rejected_stage,erp_capex_lines(id,request_id,description,qty,po_no,prf_no,date_received)' +
     '&is_deleted=eq.false&status=neq.CANCELLED&order=id.desc&limit=300') || [];
   var sevenAgo = Date.now() - 7 * 86400000;
   function mine(r) { return (r.requested_by_user && String(r.requested_by_user).toLowerCase() === user) || (full && String(r.requested_by || '').replace(/\s+/g, ' ').trim().toLowerCase() === full); }
   function short(r) { var l = (r.erp_capex_lines || [])[0]; return (l ? l.description : '') + ((r.erp_capex_lines || []).length > 1 ? ' +' + (r.erp_capex_lines.length - 1) + ' more' : ''); }
 
   reqs.forEach(function (r) {
-    if (isAM && r.status === 'PENDING') out.push({ id: 'capex_pend_' + r.id, type: 'capex_pending', icon: 'bi-clipboard2-check', iconColor: '#f59e0b',
-      title: 'CAPEX waiting for your approval', subtitle: 'CRF ' + r.crf_no + ' · ' + short(r), meta: 'Requested by ' + (r.requested_by || '—'), timestamp: r.created_at, link: 'capex.html', docNo: r.crf_no });
-    if (role === 'procurement' && ['APPROVED', 'FOR PROCUREMENT', 'ORDERED'].indexOf(r.status) !== -1) {
-      var miss = (r.erp_capex_lines || []).filter(function (l) { return !String(l.po_no || '').trim(); }).length;
-      if (miss) out.push({ id: 'capex_proc_' + r.id + '_' + miss, type: 'capex_proc', icon: 'bi-cart-check', iconColor: '#2563eb',
-        title: 'Approved CAPEX needs PRF / PO', subtitle: 'CRF ' + r.crf_no + ' · ' + short(r), meta: miss + ' item(s) without PO · ' + (r.requested_by || ''), timestamp: r.approved_at || r.created_at, link: 'capex.html', docNo: r.crf_no });
+    if (r.status === 'PENDING') {
+      var stage = !r.dept_approved_at ? 'DEPT' : !r.am_approved_at ? 'ASSET' : !r.top_approved_at ? 'TOP' : '', l = stage ? approvers(r, stage) : [];
+      if (stage && (l.length ? isMe(l) : isAdmin)) out.push({ id: 'capex_pend_' + r.id + '_' + stage, type: 'capex_pending', icon: 'bi-pen', iconColor: '#f59e0b',
+        title: 'CAPEX for your signature & approval', subtitle: 'CRF ' + r.crf_no + ' · ' + short(r), meta: LABEL[stage] + ' · Requested by ' + (r.requested_by || '—') + ' · pirmahan ang hard copy, tapos approve sa system',
+        timestamp: (stage === 'DEPT' ? r.created_at : stage === 'ASSET' ? r.dept_approved_at : r.am_approved_at) || r.created_at, link: 'capex.html', docNo: r.crf_no });
     }
-    if (mine(r) && r.approved_at && new Date(r.approved_at).getTime() >= sevenAgo && (r.status === 'REJECTED' || r.approved_at)) {
+    if (role === 'warehouse' && r.status === 'APPROVED' && !String(r.prf_no || '').trim()) {
+      out.push({ id: 'capex_proc_' + r.id, type: 'capex_proc', icon: 'bi-cart-check', iconColor: '#2563eb',
+        title: 'Approved CAPEX — ilagay ang PRF #', subtitle: 'CRF ' + r.crf_no + ' · ' + short(r), meta: 'Fully approved · ' + (r.requested_by || ''), timestamp: r.approved_at || r.created_at, link: 'capex.html', docNo: r.crf_no });
+    }
+    if (mine(r) && r.approved_at && new Date(r.approved_at).getTime() >= sevenAgo) {
       var rej = r.status === 'REJECTED';
       out.push({ id: 'capex_appr_' + r.id + '_' + (rej ? 'R' : 'A'), type: 'capex_appr', icon: rej ? 'bi-x-circle' : 'bi-check-circle', iconColor: rej ? '#dc2626' : '#16a34a',
-        title: rej ? 'Your CAPEX was rejected' : 'Your CAPEX was approved', subtitle: 'CRF ' + r.crf_no + ' · ' + short(r), meta: r.approval_note || (rej ? '' : 'Procurement will order it'), timestamp: r.approved_at, link: 'capex.html', docNo: r.crf_no });
+        title: rej ? 'Your CAPEX was rejected' : 'Your CAPEX was fully approved', subtitle: 'CRF ' + r.crf_no + ' · ' + short(r),
+        meta: (rej && r.rejected_stage ? 'By ' + LABEL[r.rejected_stage] + (r.approval_note ? ' — ' : '') : '') + (r.approval_note || (rej ? '' : 'Warehouse will process the PRF')), timestamp: r.approved_at, link: 'capex.html', docNo: r.crf_no });
     }
   });
 
-  // Arrival: MRRs (last 30 days) whose PO no. matches a CAPEX line. Their items are matched to the lines so a partial delivery says "2 of 5".
-  var norm = function (x) { return String(x || '').toUpperCase().replace(/\s+/g, ''); };
-  var pos = {};
-  reqs.forEach(function (r) { (r.erp_capex_lines || []).forEach(function (l) { var p = norm(l.po_no); if (p) pos[p] = 1; }); });
-  if (!Object.keys(pos).length) return out;
-  var since = new Date(Date.now() - 30 * 86400000).toISOString();
-  var docs = (await erpFetch('documents', 'select=doc_no,po_no,status,created_at&doc_type=eq.MRR&po_no=not.is.null&created_at=gte.' + since + '&order=created_at.desc&limit=500') || [])
-    .filter(function (d) { return !/^(CANCELLED|VOID|VOIDED)$/i.test(String(d.status || '')) && pos[norm(d.po_no)]; });
-  if (!docs.length) return out;
+  // Arrival: MRRs (last 30 days) that carry the PRF # (or PO) of a CAPEX line. Their items are matched to the lines so a partial delivery says "2 of 5".
   if (!window.CXMatch) await new Promise(function (res) { var s = document.createElement('script'); s.src = 'capex-match.js'; s.onload = res; s.onerror = res; document.head.appendChild(s); });
-  var itemsByDoc = {}, itemsOk = !!window.CXMatch;
+  if (!window.CXMatch) return out;
+  var lines = [];
+  reqs.forEach(function (r) { if (['REJECTED', 'PENDING'].indexOf(r.status) !== -1) return; (r.erp_capex_lines || []).forEach(function (l) { l._req = r; lines.push(l); }); });
+  if (!lines.some(function (l) { return CXMatch.lineKeys(l).length; })) return out;
+  var since = new Date(Date.now() - 30 * 86400000).toISOString();
+  var docs = (await erpFetch('documents', 'select=doc_no,po_no,prf_no,status,created_at&doc_type=eq.MRR&or=(po_no.not.is.null,prf_no.not.is.null)&created_at=gte.' + since + '&order=created_at.desc&limit=500') || [])
+    .filter(function (d) { return !/^(CANCELLED|VOID|VOIDED)$/i.test(String(d.status || '')); });
+  var groups = CXMatch.group(lines, docs);
+  if (!groups.length) return out;
+  var itemsByDoc = {}, itemsOk = true;
   try {
-    var list = docs.map(function (d) { return encodeURIComponent(d.doc_no); }).join(',');
-    (await erpFetch('doc_items', 'select=*&doc_no=in.(' + list + ')&order=doc_no.asc,line_no.asc&limit=3000') || []).forEach(function (r) { (itemsByDoc[r.doc_no] = itemsByDoc[r.doc_no] || []).push(r); });
+    var dl = []; groups.forEach(function (g) { g.docs.forEach(function (d) { dl.push(encodeURIComponent(d.doc_no)); }); });
+    (await erpFetch('doc_items', 'select=*&doc_no=in.(' + dl.join(',') + ')&order=doc_no.asc,line_no.asc&limit=3000') || []).forEach(function (r) { (itemsByDoc[r.doc_no] = itemsByDoc[r.doc_no] || []).push(r); });
   } catch (e) { itemsOk = false; }
-  var docsByPo = {}; docs.forEach(function (d) { (docsByPo[norm(d.po_no)] = docsByPo[norm(d.po_no)] || []).push(d); });
-  var linesByPo = {}; reqs.forEach(function (r) { (r.erp_capex_lines || []).forEach(function (l) { var p = norm(l.po_no); if (p && docsByPo[p]) { l._req = r; (linesByPo[p] = linesByPo[p] || []).push(l); } }); });
-  Object.keys(linesByPo).forEach(function (p) {
-    var lines = linesByPo[p], items = [];
-    docsByPo[p].forEach(function (d) { (itemsByDoc[d.doc_no] || []).forEach(function (it) { items.push(Object.assign({}, it, { doc_no: d.doc_no, date: String(d.created_at || '').slice(0, 10) })); }); });
-    var res = (itemsOk && items.length) ? CXMatch.allocate(lines, items) : null;
+  groups.forEach(function (g) {
+    var items = [];
+    g.docs.forEach(function (d) { (itemsByDoc[d.doc_no] || []).forEach(function (it) { items.push(Object.assign({}, it, { doc_no: d.doc_no, date: String(d.created_at || '').slice(0, 10) })); }); });
+    var res = (itemsOk && items.length) ? CXMatch.allocate(g.lines, items) : null;
     var perReq = {};
-    lines.forEach(function (l) { (perReq[l._req.id] = perReq[l._req.id] || { r: l._req, ls: [] }).ls.push(l); });
+    g.lines.forEach(function (l) { (perReq[l._req.id] = perReq[l._req.id] || { r: l._req, ls: [] }).ls.push(l); });
+    var latest = g.docs[g.docs.length - 1];
     Object.keys(perReq).forEach(function (rid) {
-      var g = perReq[rid], r = g.r;
+      var q = perReq[rid], r = q.r;
       if (!(role === 'warehouse' || mine(r))) return;
-      var parts = [], allDone = true, latest = docsByPo[p][0];
-      g.ls.forEach(function (l) {
+      var parts = [], allDone = true;
+      q.ls.forEach(function (l) {
         var got = res ? res.byLine[l.id].qty : null, need = Number(l.qty || 0);
         if (res && got > 0) { parts.push(l.description + ' ' + got + (need ? '/' + need : '')); if (need && got < need) allDone = false; }
         else if (res) { allDone = false; }
       });
-      if (res && !parts.length) return;   // MRR items belong to other lines of this PO
+      if (res && !parts.length) return;   // MRR items belong to other lines
       var partial = res && !allDone;
       out.push({ id: 'capex_recv_' + r.id + '_' + latest.doc_no + '_' + (partial ? 'P' : 'F') + parts.length, type: 'capex_recv', icon: 'bi-box-seam', iconColor: partial ? '#d97706' : '#059669',
         title: (mine(r) && role !== 'warehouse' ? 'Your CAPEX item ' : 'CAPEX item ') + (partial ? 'partially arrived' : 'arrived'),
-        subtitle: 'CRF ' + r.crf_no + ' · ' + (parts.length ? parts.join(', ') : g.ls[0].description),
-        meta: 'MRR ' + docsByPo[p].map(function (d) { return d.doc_no; }).join(', ') + ' · PO ' + latest.po_no + ' · Requestor: ' + (r.requested_by || '—'), timestamp: latest.created_at, link: 'capex.html', docNo: r.crf_no });
+        subtitle: 'CRF ' + r.crf_no + ' · ' + (parts.length ? parts.join(', ') : q.ls[0].description),
+        meta: 'MRR ' + g.docs.map(function (d) { return d.doc_no; }).join(', ') + (latest.prf_no ? ' · ' + latest.prf_no : '') + (latest.po_no ? ' · PO ' + latest.po_no : '') + ' · Requestor: ' + (r.requested_by || '—'), timestamp: latest.created_at, link: 'capex.html', docNo: r.crf_no });
     });
   });
   return out;

@@ -10,10 +10,16 @@ var CX_REQ = 'erp_capex_requests', CX_RL = 'erp_capex_lines', CX_ACC = 'erp_acco
 var CX_EDIT_ROLES = ['warehouse'];
 var CX_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'FOR PROCUREMENT', 'ORDERED', 'DELIVERED', 'SERVED', 'CANCELLED'];
 var CX_SET = 'erp_capex_settings';
+// Approval chain — each approver signs the HARD COPY first, then presses Approve here. Fixed order. Procurement is not part of it.
+var CX_STAGES = [
+  { k: 'DEPT',  label: 'Department Manager', form: 'Checked By', at: 'dept_approved_at', by: 'dept_approved_by', name: 'checked_by' },
+  { k: 'ASSET', label: 'Asset Manager',      form: 'Noted By',   at: 'am_approved_at',   by: 'am_approved_by',   name: 'noted_by' },
+  { k: 'TOP',   label: 'Top Management',     form: 'Approved By', at: 'top_approved_at', by: 'top_approved_by',  name: 'approved_by' }
+];
 var CX_REQ_TYPES = ['New', 'Replacement', 'Upgrade'];
 var CX_CAPEX_TYPES = ['Laptop', 'Desktop', 'Cellphone', 'Software', 'Printer', 'Office Furniture', 'Motor Vehicle', 'Others'];
 
-var CX = { reqs: [], accs: [], year: new Date().getFullYear(), tab: 'req', role: '', loadId: 0, rl: [], al: [], editReq: null, editAcc: null, fromReq: null, pm: {}, itemMap: {}, itemTimer: null, user: '', full: '', am: '', perm: { form: false, proc: false, wh: false } };
+var CX = { reqs: [], accs: [], year: new Date().getFullYear(), tab: 'req', role: '', loadId: 0, rl: [], al: [], editReq: null, editAcc: null, fromReq: null, pm: {}, itemMap: {}, itemTimer: null, user: '', full: '', am: '', top: '', dm: {}, names: {}, setupChain: false, perm: { form: false, proc: false, wh: false } };
 
 function cxId(id) { return document.getElementById(id); }
 function cxEsc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -23,19 +29,34 @@ function cxCanEdit() { return CX_EDIT_ROLES.indexOf(CX.role) !== -1; }   // ware
 function cxIsProc() { return CX.role === 'procurement'; }
 function cxIsReqRole() { return CX.role === 'production'; }
 function cxIsAdmin() { try { return localStorage.getItem('ivm_isAdmin') === 'true'; } catch (e) { return false; } }
-// Asset Manager = the user set by admin (erp_capex_settings.asset_manager). Until one is set, admins can approve.
-function cxIsAM() {
-  var am = String(CX.am || '').trim().toLowerCase();
-  if (!am) return cxIsAdmin();
-  return am === String(CX.user || '').toLowerCase() || am === cxNorm(CX.full).toLowerCase();
+function cxStageDef(k) { return CX_STAGES.filter(function (x) { return x.k === k; })[0]; }
+function cxList(v) { return String(v || '').split(/[,;]+/).map(function (x) { return cxNorm(x).toLowerCase(); }).filter(Boolean); }
+// who may approve a stage of this request: Dept Manager (by the requester's department), Asset Manager, Top Management (set by admin / Dev)
+function cxApprovers(r, stage) {
+  if (stage === 'ASSET') return cxList(CX.am);
+  if (stage === 'TOP') return cxList(CX.top);
+  var d = cxNorm(r && r.department).toLowerCase(), v = '';
+  Object.keys(CX.dm || {}).forEach(function (k) { if (cxNorm(k).toLowerCase() === d) v = CX.dm[k]; });
+  return cxList(v);
 }
+function cxIsMe(list) { var u = String(CX.user || '').toLowerCase(), f = cxNorm(CX.full).toLowerCase(); return list.some(function (x) { return x === u || x === f; }); }
+function cxCurStage(r) {   // the stage that is waiting now (null when the request is not PENDING)
+  if (!r || r.status !== 'PENDING') return null;
+  if (!r.dept_approved_at) return 'DEPT'; if (!r.am_approved_at) return 'ASSET'; if (!r.top_approved_at) return 'TOP'; return null;
+}
+// Until an approver is set for a stage, only an admin may approve it (so the request is never stuck)
+function cxCanApprove(r) { var s = cxCurStage(r); if (!s || CX.setupChain) return false; var l = cxApprovers(r, s); return l.length ? cxIsMe(l) : cxIsAdmin(); }
+function cxIsApproverAny(r) { return CX_STAGES.some(function (st) { return cxIsMe(cxApprovers(r, st.k)); }); }
+function cxCanSetApprovers() { return cxIsAdmin() || CX.role === 'dev'; }
+function cxNameOf(v) { var k = cxNorm(v).toLowerCase(); return CX.names[k] || cxNorm(v); }
+function cxApprNames(r, stage) { var l = cxApprovers(r, stage); return l.length ? l.map(cxNameOf).join(' / ') : ''; }
 function cxIsMine(r) {
   var u = String(CX.user || '').toLowerCase(), f = cxNorm(CX.full).toLowerCase();
   if (r.requested_by_user && String(r.requested_by_user).toLowerCase() === u) return true;
   if (f && cxNorm(r.requested_by).toLowerCase() === f) return true;
   var c = String(r.created_by || '').toLowerCase(); return !!c && (c === u || c === f);
 }
-function cxVisible() { return cxIsReqRole() ? CX.reqs.filter(cxIsMine) : CX.reqs; }
+function cxVisible() { return cxIsReqRole() ? CX.reqs.filter(function (r) { return cxIsMine(r) || cxIsApproverAny(r); }) : CX.reqs; }   // a Dept Manager sees the requests he must sign
 function cxPo(s) { return String(s || '').toUpperCase().replace(/\s+/g, ''); }
 function cxToday() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 function cxPeso(n) { return '₱' + Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
@@ -74,13 +95,14 @@ async function cxLoad() {
   try {
     var reqs = await erpFetchAll(CX_REQ, 'select=*,erp_capex_lines(*)&is_deleted=eq.false&order=id.desc');
     await cxLoadSettings();
+    await cxProbeChain();
     var accs = cxIsReqRole() ? [] : await erpFetchAll(CX_ACC, 'select=*,erp_accountability_lines(*)&is_deleted=eq.false&order=id.desc');
     if (my !== CX.loadId) return;
     CX.reqs = (reqs || []).map(function (r) { r.erp_capex_lines = cxSorted(r.erp_capex_lines); return r; });
     CX.accs = (accs || []).map(function (a) { a.erp_accountability_lines = cxSorted(a.erp_accountability_lines); return a; });
     CX.reqs.sort(function (a, b) { return String(b.crf_no || '').localeCompare(String(a.crf_no || ''), undefined, { numeric: true }); });
     CX.accs.sort(function (a, b) { return (b.af_no || 0) - (a.af_no || 0) || b.id - a.id; });
-    setup.style.display = 'none';
+    setup.style.display = CX.setupChain ? '' : 'none';
     cxBuildLookups(); cxRender();
     cxHandleAssignParam();
     cxLoadReceiving();
@@ -108,17 +130,73 @@ async function cxHandleAssignParam() {
   } catch (e) { console.warn('[CAPEX] assign preload', e); }
 }
 // ═══════════════ WORKFLOW: settings, approval, procurement, receiving ═══════════════
-async function cxLoadSettings() {
-  try { var r = await erpFetch(CX_SET, 'select=key,value&key=eq.asset_manager&limit=1'); CX.am = (r && r[0] && r[0].value) || ''; }
-  catch (e) { CX.am = ''; CX.setupWorkflow = true; }   // capex-workflow.sql not run yet
-  var chip = cxId('cxAmChip'); if (!chip) return;
-  chip.style.display = '';
-  chip.innerHTML = '<i class="bi bi-person-check me-1"></i>Asset Manager: <b>' + cxEsc(CX.am || '(not set)') + '</b>' + (cxIsAdmin() ? ' <a href="#" onclick="cxSetAm();return false" class="ms-1">change</a>' : '');
+async function cxProbeChain() {
+  try { await erpFetch(CX_REQ, 'select=dept_approved_at,department&limit=1'); CX.setupChain = false; }
+  catch (e) {
+    CX.setupChain = true;
+    var b = cxId('cxSetup'); b.style.display = '';
+    b.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i><b>Setup needed</b> — Patakbuhin ang <code>capex-approval-chain.sql</code> sa Supabase SQL Editor (isang beses), tapos i-refresh. Hangga\'t hindi pa, hindi muna gagana ang approval.';
+  }
 }
-async function cxSetAm() {
-  var v = prompt('Username ng Asset Manager (siya lang ang makaka-approve ng CAPEX requests).\nIwanang blangko para admin lang muna.', CX.am || ''); if (v === null) return;
-  try { await erpFetch(CX_SET, 'key=eq.asset_manager', { method: 'PATCH', body: { value: cxNorm(v), updated_by: cxUser(), updated_at: new Date().toISOString() } }); CX.am = cxNorm(v); cxLoadSettings(); cxToast('Asset Manager set: ' + (CX.am || '(admin lang)')); }
-  catch (e) { cxToast('Failed: ' + (e && e.message || e) + ' — pinatakbo mo na ba ang capex-workflow.sql?'); }
+async function cxLoadSettings() {
+  try {
+    var rows = await erpFetch(CX_SET, 'select=key,value&key=in.(asset_manager,top_management,dept_managers)'), m = {};
+    (rows || []).forEach(function (x) { m[x.key] = x.value || ''; });
+    CX.am = m.asset_manager || ''; CX.top = m.top_management || ''; CX.dm = {};
+    try { CX.dm = JSON.parse(m.dept_managers || '{}') || {}; } catch (e) { CX.dm = {}; }
+    CX.setupWorkflow = false;
+  } catch (e) { CX.am = ''; CX.top = ''; CX.dm = {}; CX.setupWorkflow = true; }
+  await cxLoadNames();
+  var chip = cxId('cxAmChip'); if (!chip) return;
+  var nd = Object.keys(CX.dm).filter(function (k) { return cxNorm(CX.dm[k]); }).length;
+  chip.style.display = '';
+  chip.innerHTML = '<i class="bi bi-person-check me-1"></i>Approvers · Dept Mgr: <b>' + nd + ' dept' + (nd === 1 ? '' : 's') + '</b> → Asset: <b>' + cxEsc(cxApprNames({}, 'ASSET') || '(not set)') + '</b> → Top: <b>' + cxEsc(cxApprNames({}, 'TOP') || '(not set)') + '</b>' +
+    (cxCanSetApprovers() ? ' <a href="#" onclick="cxOpenApprovers();return false" class="ms-1">set</a>' : '');
+}
+// usernames -> full names (only for the printed form and the screen; never needed for the approval itself)
+async function cxLoadNames() {
+  try {
+    var want = {}; cxList(CX.am).concat(cxList(CX.top)).forEach(function (u) { want[u] = 1; });
+    Object.keys(CX.dm).forEach(function (k) { cxList(CX.dm[k]).forEach(function (u) { want[u] = 1; }); });
+    var us = Object.keys(want).filter(function (u) { return /^[a-z0-9._-]+$/i.test(u); }); if (!us.length) return;
+    var rows = await erpFetch('users', 'select=*&username=in.(' + us.map(encodeURIComponent).join(',') + ')') || [];
+    rows.forEach(function (u) { var nm = u.full_name || u.fullname || u.name || u.display_name || ''; if (nm && u.username) CX.names[String(u.username).toLowerCase()] = cxNorm(nm); });
+  } catch (e) { /* the username is shown instead */ }
+}
+// ── Approvers window (admin / Dev) ──
+var _apDept = [];
+async function cxOpenApprovers() {
+  if (!cxCanSetApprovers()) return;
+  cxId('apAm').value = CX.am || ''; cxId('apTop').value = CX.top || '';
+  _apDept = Object.keys(CX.dm).map(function (k) { return { dept: k, user: CX.dm[k] }; }); if (!_apDept.length) _apDept = [{ dept: '', user: '' }];
+  cxRenderAp(); bootstrap.Modal.getOrCreateInstance(cxId('cxApprModal')).show();
+  try {   // department names as the users have them, so the spelling matches
+    var us = await erpFetchAll('users', 'select=department&department=not.is.null&order=department.asc') || [], seen = {};
+    us.forEach(function (u) { var d = cxNorm(u.department); if (d) seen[d] = 1; });
+    cxId('apDeptList').innerHTML = Object.keys(seen).sort().map(function (d) { return '<option value="' + cxEsc(d) + '">'; }).join('');
+  } catch (e) {}
+}
+function cxRenderAp() {
+  cxId('apDeptBody').innerHTML = _apDept.map(function (x, i) {
+    return '<tr><td><input class="form-control" list="apDeptList" value="' + cxEsc(x.dept) + '" oninput="_apDept[' + i + '].dept=this.value" placeholder="Department"></td>' +
+      '<td><input class="form-control" value="' + cxEsc(x.user) + '" oninput="_apDept[' + i + '].user=this.value" placeholder="username (puwedeng higit sa isa, pinaghiwalay ng comma)"></td>' +
+      '<td><button class="btn btn-sm btn-outline-danger" tabindex="-1" onclick="_apDept.splice(' + i + ',1);if(!_apDept.length)_apDept.push({dept:\'\',user:\'\'});cxRenderAp()"><i class="bi bi-x-lg"></i></button></td></tr>';
+  }).join('');
+}
+async function cxSaveApprovers() {
+  var dm = {}, bad = [];
+  _apDept.forEach(function (x) { var d = cxNorm(x.dept), u = cxNorm(x.user); if (!d && !u) return; if (!d || !u) { bad.push(d || u); return; } dm[d] = u; });
+  if (bad.length) return cxToast('May kulang na department o username: ' + bad.join(', '));
+  var now = new Date().toISOString(), by = cxUser();
+  var set = [['asset_manager', cxNorm(cxId('apAm').value)], ['top_management', cxNorm(cxId('apTop').value)], ['dept_managers', JSON.stringify(dm)]];
+  try {
+    for (var i = 0; i < set.length; i++) {
+      var rows = await erpFetch(CX_SET, 'key=eq.' + set[i][0], { method: 'PATCH', body: { value: set[i][1], updated_by: by, updated_at: now } });
+      if (!rows || !rows.length) throw new Error('walang row na "' + set[i][0] + '" — patakbuhin ang capex-approval-chain.sql');
+    }
+    bootstrap.Modal.getOrCreateInstance(cxId('cxApprModal')).hide();
+    cxToast('✅ Naka-save ang mga approver'); await cxLoadSettings(); cxRender();
+  } catch (e) { cxToast('Failed: ' + (e && e.message || e)); }
 }
 // Receiving state of one item line: quantity received so far vs quantity requested
 function cxRecv(l) {
@@ -137,56 +215,54 @@ function cxAutoStatus(r, lines) {
   if (ls.some(function (l) { return cxNorm(l.po_no) || cxNorm(l.prf_no); })) return 'FOR PROCUREMENT';
   return 'APPROVED';
 }
-// Asset Manager decision
+// Approver decision (one stage). Approve = the approver already signed the HARD COPY; the system only records it.
 async function cxDecide(decision, id) {
   var r = id ? CX.reqs.filter(function (x) { return Number(x.id) === Number(id); })[0] : CX.editReq;
-  if (!r || !cxIsAM()) return cxToast('Asset Manager lang ang pwedeng mag-approve.');
-  if (r.status !== 'PENDING') return cxToast('Hindi na PENDING ang request na ito.');
-  var note = prompt(decision === 'APPROVED' ? 'Approve ' + r.crf_no + ' — ' + (r.requested_by || '') + '.\nComment (optional):' : 'REJECT ' + r.crf_no + ' — ' + (r.requested_by || '') + '.\nIsulat ang dahilan (kailangan):', '');
+  if (!r) return;
+  var stage = cxCurStage(r);
+  if (!stage) return cxToast('Hindi na PENDING ang request na ito.');
+  if (!cxCanApprove(r)) return cxToast('Hindi ikaw ang susunod na approver (' + cxStageDef(stage).label + ').');
+  var st = cxStageDef(stage), ok = decision === 'APPROVED', who = cxNorm(CX.full) || CX.user;
+  if (ok && !confirm(st.label + ' — CRF ' + r.crf_no + ' (' + (r.requested_by || '') + ')\n\nNapirmahan mo na ba ang HARD COPY ng CAPEX form na ito?\n\nOK = oo, naka-pirma na. Itatala ng system na inaprubahan mo ito.\nCancel = hindi pa.')) return;
+  var note = prompt(ok ? 'Approve ' + r.crf_no + ' bilang ' + st.label + '.\nComment (optional):' : 'REJECT ' + r.crf_no + ' bilang ' + st.label + '.\nIsulat ang dahilan (kailangan):', '');
   if (note === null) return;
-  if (decision === 'REJECTED' && !cxNorm(note)) return cxToast('Kailangan ng dahilan sa pag-reject.');
-  var body = { status: decision, approved_at: new Date().toISOString(), approval_note: cxNorm(note) || null, updated_at: new Date().toISOString() };
-  if (decision === 'APPROVED') { body.date_approved = cxToday(); if (!r.noted_by) body.noted_by = cxNorm(CX.full) || null; }
+  if (!ok && !cxNorm(note)) return cxToast('Kailangan ng dahilan sa pag-reject.');
+  var nowIso = new Date().toISOString(), body = { updated_at: nowIso };
+  var filter = 'id=eq.' + r.id + '&status=eq.PENDING&' + st.at + '=is.null' + (stage === 'ASSET' ? '&dept_approved_at=not.is.null' : '') + (stage === 'TOP' ? '&am_approved_at=not.is.null' : '');
+  if (ok) {
+    body[st.at] = nowIso; body[st.by] = who; body[st.name] = who;
+    if (stage === 'TOP') { body.status = 'APPROVED'; body.approved_at = nowIso; body.date_approved = cxToday(); body.approval_note = cxNorm(note) || null; }
+  } else { body.status = 'REJECTED'; body.approved_at = nowIso; body.approval_note = cxNorm(note); body.rejected_stage = stage; }
   try {
-    await erpFetch(CX_REQ, 'id=eq.' + r.id + '&status=eq.PENDING', { method: 'PATCH', body: body });
+    var rows = await erpFetch(CX_REQ, filter, { method: 'PATCH', body: body });
+    if (!rows || !rows.length) { cxToast('May nauna nang nag-decide sa request na ito. Nire-refresh ko.'); await cxLoad(); return; }
+    try { await erpFetch('erp_capex_approvals', '', { method: 'POST', body: { request_id: r.id, crf_no: r.crf_no, stage: stage, decision: decision, by_user: CX.user || null, by_name: who, hardcopy_ok: ok, note: ((cxIsMine(r) ? '[approver is also the requester] ' : '') + cxNorm(note)).trim() || null } }); }
+    catch (e) { console.warn('[CAPEX] approval log', e); cxToast('Na-save ang approval pero hindi nalagay sa log: ' + (e && e.message || e)); }
     try { bootstrap.Modal.getOrCreateInstance(cxId('cxReqModal')).hide(); } catch (e) {}
-    cxToast(decision === 'APPROVED' ? '✅ Approved — makikita na ito ng Procurement' : 'Rejected'); await cxLoad();
+    var nx = ok && stage !== 'TOP' ? CX_STAGES[CX_STAGES.indexOf(st) + 1] : null;
+    cxToast(!ok ? 'Rejected' : stage === 'TOP' ? '✅ Fully approved — Warehouse na ang bahala sa PRF' : '✅ Na-approve — susunod: ' + nx.label + (cxApprNames(r, nx.k) ? ' (' + cxApprNames(r, nx.k) + ')' : ''));
+    await cxLoad();
   } catch (e) { cxToast('Failed: ' + (e && e.message || e)); }
-}
-// Procurement: only PRF / PO / price / purchase date per item line
-async function cxSaveProc() {
-  var r = CX.editReq; if (!r) return;
-  var btn = cxId('rqSaveBtn'); btn.disabled = true;
-  try {
-    var lines = CX.rl.filter(function (l) { return l.id; });
-    for (var i = 0; i < lines.length; i++) {
-      var l = lines[i];
-      await erpFetch(CX_RL, 'id=eq.' + l.id, { method: 'PATCH', body: { prf_no: cxNorm(l.prf_no) || null, po_no: cxNorm(l.po_no) || null, unit_price: l.unit_price == null || l.unit_price === '' ? null : Number(l.unit_price), date_purchased: l.date_purchased || null } });
-    }
-    var anyDoc = lines.some(function (l) { return cxNorm(l.po_no) || cxNorm(l.prf_no); });
-    var head = { status: cxAutoStatus(r, lines), updated_at: new Date().toISOString() };
-    if (anyDoc && !r.date_sent_proc) head.date_sent_proc = cxToday();
-    if (!r.prf_no) { var f = lines.filter(function (l) { return cxNorm(l.prf_no); })[0]; if (f) head.prf_no = cxNorm(f.prf_no); }
-    await erpFetch(CX_REQ, 'id=eq.' + r.id, { method: 'PATCH', body: head });
-    try { bootstrap.Modal.getOrCreateInstance(cxId('cxReqModal')).hide(); } catch (e) {}
-    cxToast('✅ PRF / PO saved'); await cxLoad();
-  } catch (e) { console.error('[CAPEX] proc save', e); cxToast('Failed: ' + (e && e.message || e)); }
-  finally { btn.disabled = false; }
 }
 // Receiving: MRRs that carry the PO no. of a line. Their items are matched to the CAPEX lines (PO + description + qty) so a
 // partly delivered PO shows "3 of 5". Shown to everyone; written back by Warehouse.
 var _cxRecvBusy = false;
 async function cxLoadReceiving() {
-  if (_cxRecvBusy) return; _cxRecvBusy = true;
+  if (_cxRecvBusy || !window.CXMatch) return; _cxRecvBusy = true;
   try {
-    var byPo = {};   // PO -> [lines]
-    CX.reqs.forEach(function (r) { if (['REJECTED', 'CANCELLED', 'PENDING'].indexOf(r.status) !== -1) return; (r.erp_capex_lines || []).forEach(function (l) { var p = cxPo(l.po_no); if (p) (byPo[p] = byPo[p] || []).push(l); }); });
-    var open = Object.keys(byPo).filter(function (p) { return byPo[p].some(function (l) { return !cxRecv(l).complete; }); });
+    var lines = [], since = '';
+    CX.reqs.forEach(function (r) {
+      if (['REJECTED', 'CANCELLED', 'PENDING'].indexOf(r.status) !== -1) return;
+      (r.erp_capex_lines || []).forEach(function (l) { l._req = r; lines.push(l); });
+    });
+    var open = lines.filter(function (l) { return CXMatch.lineKeys(l).length && !cxRecv(l).complete; });
     if (!open.length) return;
-    var docs = await erpFetchAll('documents', 'select=doc_no,po_no,status,created_at,receiving_date&doc_type=eq.MRR&po_no=not.is.null&order=created_at.asc') || [];
-    var docsByPo = {}, docNos = [];
-    docs.forEach(function (d) { if (/^(CANCELLED|VOID|VOIDED)$/i.test(String(d.status || ''))) return; var p = cxPo(d.po_no); if (byPo[p] && open.indexOf(p) !== -1) { (docsByPo[p] = docsByPo[p] || []).push(d); docNos.push(d.doc_no); } });
-    if (!docNos.length) return;
+    open.forEach(function (l) { var c = String(l._req.approved_at || l._req.created_at || ''); if (c && (!since || c < since)) since = c; });   // an MRR can only come after the approval
+    var q = 'select=doc_no,po_no,prf_no,status,created_at,receiving_date&doc_type=eq.MRR&or=(po_no.not.is.null,prf_no.not.is.null)' + (since ? '&created_at=gte.' + encodeURIComponent(since) : '') + '&order=created_at.asc';
+    var docs = (await erpFetchAll('documents', q) || []).filter(function (d) { return !/^(CANCELLED|VOID|VOIDED)$/i.test(String(d.status || '')); });
+    var groups = CXMatch.group(lines, docs).filter(function (g) { return g.lines.some(function (l) { return !cxRecv(l).complete; }); });
+    if (!groups.length) return;
+    var docNos = []; groups.forEach(function (g) { g.docs.forEach(function (d) { docNos.push(d.doc_no); }); });
     var itemsByDoc = {}, itemsOk = true;
     try {
       for (var i = 0; i < docNos.length; i += 50) {
@@ -195,17 +271,17 @@ async function cxLoadReceiving() {
       }
     } catch (e) { itemsOk = false; }
     var touched = {};
-    Object.keys(docsByPo).forEach(function (p) {
-      var lines = byPo[p], items = [];
-      docsByPo[p].forEach(function (d) { (itemsByDoc[d.doc_no] || []).forEach(function (it) { items.push(Object.assign({}, it, { doc_no: d.doc_no, date: String(d.receiving_date || d.created_at || '').slice(0, 10) })); }); });
-      var res = (window.CXMatch && itemsOk && items.length) ? CXMatch.allocate(lines, items) : null;
-      lines.forEach(function (l) {
+    groups.forEach(function (g) {
+      var items = [], poOf = {};
+      g.docs.forEach(function (d) { poOf[d.doc_no] = d.po_no || ''; (itemsByDoc[d.doc_no] || []).forEach(function (it) { items.push(Object.assign({}, it, { doc_no: d.doc_no, date: String(d.receiving_date || d.created_at || '').slice(0, 10) })); }); });
+      var res = (itemsOk && items.length) ? CXMatch.allocate(g.lines, items) : null;
+      g.lines.forEach(function (l) {
         var o = res && res.byLine[l.id];
-        if (o && o.qty > 0) { l._rq = o.qty; l._rno = o.docs.join(', '); l._rdate = o.date; l._unm = ''; touched[l.request_id] = 1; }
-        else if (!res || (res.unmatched && res.unmatched.length)) { l._unm = docsByPo[p][0].doc_no; touched[l.request_id] = 1; }
+        if (o && o.qty > 0) { l._rq = o.qty; l._rno = o.docs.join(', '); l._rdate = o.date; l._unm = ''; l._rpo = poOf[o.docs[0]] || ''; touched[l.request_id] = 1; }
+        else if (!res || (res.unmatched && res.unmatched.length)) { l._unm = g.docs[0].doc_no; touched[l.request_id] = 1; }
       });
     });
-    if (cxCanEdit()) {   // Warehouse writes the confirmed quantities back so the rest of the system sees them
+    if (cxCanEdit()) {   // Warehouse writes the details that come from the MRR (qty, MRR no., date, PO no.) so the rest of the system sees them
       for (var k = 0; k < CX.reqs.length; k++) {
         var r = CX.reqs[k]; if (!touched[r.id]) continue;
         for (var j = 0; j < (r.erp_capex_lines || []).length; j++) {
@@ -213,8 +289,9 @@ async function cxLoadReceiving() {
           var persisted = l.received_qty != null ? Number(l.received_qty) : (l.date_received ? (Number(l.qty || 0) || 1) : 0);
           if (l._rq <= persisted) { l._rq = null; continue; }
           var done = Number(l.qty || 0) === 0 || l._rq >= Number(l.qty || 0), body = { received_qty: l._rq, mrr_no: l._rno || null };
+          if (!cxNorm(l.po_no) && l._rpo) body.po_no = l._rpo;
           if (done) { body.date_received = l._rdate || cxToday(); body.line_status = l.line_status || 'DELIVERED'; }
-          try { await erpFetch(CX_RL, 'id=eq.' + l.id, { method: 'PATCH', body: body }); l.received_qty = l._rq; l.mrr_no = body.mrr_no; if (done) { l.date_received = body.date_received; l._rq = null; } } catch (e) { console.warn('[CAPEX] recv write', e); }
+          try { await erpFetch(CX_RL, 'id=eq.' + l.id, { method: 'PATCH', body: body }); l.received_qty = l._rq; l.mrr_no = body.mrr_no; if (body.po_no) l.po_no = body.po_no; if (done) { l.date_received = body.date_received; l._rq = null; } } catch (e) { console.warn('[CAPEX] recv write', e); }
         }
         var ns = cxAutoStatus(r, r.erp_capex_lines);
         if (ns !== r.status) { try { await erpFetch(CX_REQ, 'id=eq.' + r.id, { method: 'PATCH', body: { status: ns, updated_at: new Date().toISOString() } }); r.status = ns; } catch (e) {} }
@@ -231,6 +308,8 @@ function cxBuildLookups() {
   if (years.indexOf(String(CX.year)) === -1) CX.year = Number(years[0]);
   cxId('cxYear').innerHTML = years.map(function (y) { return '<option value="' + y + '"' + (Number(y) === CX.year ? ' selected' : '') + '>' + y + '</option>'; }).join('');
   var names = {}; CX.reqs.forEach(function (r) { if (r.requested_by) names[cxNorm(r.requested_by)] = 1; }); CX.accs.forEach(function (a) { if (a.issued_to) names[cxNorm(a.issued_to)] = 1; });
+  var dps = {}; Object.keys(CX.dm || {}).forEach(function (k) { dps[cxNorm(k)] = 1; }); CX.reqs.forEach(function (r) { if (r.department) dps[cxNorm(r.department)] = 1; });
+  cxId('cxDeptList').innerHTML = Object.keys(dps).sort().map(function (d) { return '<option value="' + cxEsc(d) + '">'; }).join('');
   cxId('cxNameList').innerHTML = Object.keys(names).sort().map(function (n) { return '<option value="' + cxEsc(n) + '">'; }).join('');
   cxId('cxCrfList').innerHTML = CX.reqs.slice(0, 150).map(function (r) { return '<option value="' + cxEsc(r.crf_no) + '">' + cxEsc(r.requested_by || '') + '</option>'; }).join('');
 }
@@ -257,6 +336,11 @@ function cxChips(lines, key) {
   var out = (lines || []).slice(0, 2).map(function (l) { return '<span class="cx-chip" title="' + cxEsc(l[key]) + '">' + cxEsc(l[key]) + (l.qty && Number(l.qty) !== 1 && key === 'description' ? ' ×' + cxNum(l.qty) : '') + '</span>'; }).join('');
   if ((lines || []).length > 2) out += '<span class="cx-chip more">+' + (lines.length - 2) + ' more</span>';
   return out || '<span class="text-muted">—</span>';
+}
+function cxWaitChip(r) {
+  var s = cxCurStage(r); if (!s) return '';
+  var n = cxApprNames(r, s);
+  return '<div class="small text-muted mt-1" title="Naghihintay ng pirma at approval">⏳ ' + cxEsc(cxStageDef(s).label) + (n ? ' · ' + cxEsc(n) : '') + '</div>';
 }
 function cxRecvChip(r) {
   if (['DELIVERED', 'SERVED', 'REJECTED', 'PENDING'].indexOf(r.status) !== -1) return '';
@@ -290,9 +374,9 @@ function cxRenderReq() {
       '<td>' + cxChips(lines, 'description') + '</td><td>' + cxEsc(r.purpose || r.location_sof || '') + '</td>' +
       '<td class="text-nowrap">' + cxEsc(cxFmt(r.date_approved)) + '</td><td class="text-nowrap">' + cxEsc(r.prf_no || '') + '</td>' +
       '<td class="num">' + (amt > 0 ? cxPeso(amt) : '<span class="text-muted">—</span>') + '</td><td class="text-nowrap">' + cxEsc(cxFmt(rel)) + '</td>' +
-      '<td class="text-nowrap">' + cxEsc(Object.keys(afs).join(', ')) + '</td><td><span class="cx-st ' + cxStCls(r.status) + '">' + cxEsc(r.status) + '</span>' + cxRecvChip(r) + '</td>' +
+      '<td class="text-nowrap">' + cxEsc(Object.keys(afs).join(', ')) + '</td><td><span class="cx-st ' + cxStCls(r.status) + '">' + cxEsc(r.status) + '</span>' + cxWaitChip(r) + cxRecvChip(r) + '</td>' +
       '<td class="text-center text-nowrap" onclick="event.stopPropagation()">' +
-        (r.status === 'PENDING' && cxIsAM() ? '<button class="btn btn-sm btn-success" title="Approve / Reject" onclick="cxOpenReq(' + r.id + ')"><i class="bi bi-check2-square"></i></button> ' : '') +
+        (cxCanApprove(r) ? '<button class="btn btn-sm btn-success" title="Approve / Reject (' + cxEsc(cxStageDef(cxCurStage(r)).label) + ')" onclick="cxOpenReq(' + r.id + ')"><i class="bi bi-check2-square"></i></button> ' : '') +
         '<button class="btn btn-sm btn-outline-secondary" title="Print CAPEX form" onclick="cxPrintDialog(\'capex\',' + r.id + ')"><i class="bi bi-printer"></i></button>' +
         (can ? ' <button class="btn btn-sm btn-outline-danger" title="Delete" onclick="cxDeleteReq(' + r.id + ')"><i class="bi bi-trash"></i></button>' : '') + '</td></tr>';
   }).join('');
@@ -354,7 +438,7 @@ function cxOpenReq(id) {
   CX.editReq = r || null;
   cxId('cxReqTitle').textContent = r ? 'CAPEX Request — ' + (r.crf_no || '') : 'New CAPEX Request';
   cxId('rqCrf').value = r ? (r.crf_no || '') : '';
-  cxId('rqName').value = r ? (r.requested_by || '') : (cxIsReqRole() ? cxNorm(CX.full) : ''); cxId('rqLoc').value = r ? (r.location_sof || '') : '';
+  cxId('rqName').value = r ? (r.requested_by || '') : (cxIsReqRole() ? cxNorm(CX.full) : ''); cxId('rqLoc').value = r ? (r.location_sof || '') : ''; cxId('rqDept').value = r ? (r.department || '') : (cxIsReqRole() ? cxNorm(localStorage.getItem('ivm_userDepartment') || '') : '');
   cxId('rqDate').value = r ? (r.date_requested || '') : cxToday(); cxId('rqNeed').value = r ? (r.date_needed || '') : '';
   cxRadios(cxId('rqTypeReq'), 'rqReq', CX_REQ_TYPES, r && r.request_type);
   cxRadios(cxId('rqTypeCapex'), 'rqCapex', CX_CAPEX_TYPES, r && r.capex_type, 'cxCapexOtherToggle()');
@@ -371,22 +455,51 @@ function cxOpenReq(id) {
   bootstrap.Modal.getOrCreateInstance(cxId('cxReqModal')).show();
 }
 // Who may change what in the request window
+function cxChainHtml(r) {
+  var cur = cxCurStage(r);
+  return '<div class="cx-chain">' + CX_STAGES.map(function (st) {
+    var done = r[st.at], rej = r.status === 'REJECTED' && r.rejected_stage === st.k;
+    var cls = rej ? 'rej' : done ? 'done' : st.k === cur ? 'cur' : 'wait', n = cxApprNames(r, st.k);
+    var sub = done ? cxEsc(r[st.by] || '') + ' · ' + cxEsc(cxFmt(String(done).slice(0, 10))) : rej ? 'Rejected' : (n ? cxEsc(n) : '<i>(walang naka-set)</i>');
+    return '<div class="cx-step ' + cls + '"><i class="bi ' + (rej ? 'bi-x-circle-fill' : done ? 'bi-check-circle-fill' : 'bi-circle') + '"></i><b>' + st.label + '</b><span>' + sub + '</span></div>';
+  }).join('') + '</div>';
+}
 function cxApplyReqPerms(r) {
   var wh = cxCanEdit(), mine = !!r && cxIsMine(r);
-  var form = wh || (cxIsReqRole() && (!r || (mine && r.status === 'PENDING')));
-  var proc = cxIsProc() && !!r && ['APPROVED', 'FOR PROCUREMENT', 'ORDERED', 'DELIVERED'].indexOf(r.status) !== -1;
-  CX.perm = { form: form, proc: proc, wh: wh };
+  var started = !!(r && (r.dept_approved_at || r.am_approved_at || r.top_approved_at)), pend = !!r && r.status === 'PENDING';
+  // once the first approver has signed, the content is frozen (the signed hard copy must match what is in the system)
+  var form = (wh && !(pend && started) && !(r && r.status === 'REJECTED')) || (cxIsReqRole() && (!r || (mine && pend && !started)));
+  var track = wh && !!r && ['PENDING', 'REJECTED'].indexOf(r.status) === -1;
+  CX.perm = { form: form, proc: false, wh: wh, track: track };
   Array.prototype.forEach.call(cxId('rqPaneForm').querySelectorAll('input,select,textarea,button'), function (e) { e.disabled = !form; });
-  // names / dates / status that belong to the approval chain: warehouse only (production never edits them)
-  ['rqChecked', 'rqNoted', 'rqApprovedBy', 'rqApproved', 'rqSent', 'rqPrf', 'rqStatus', 'rqRemarks'].forEach(function (id) { var e = cxId(id); if (e) e.disabled = !wh; });
-  cxId('rqName').readOnly = !!(cxIsReqRole() && form);
-  cxId('rqSaveBtn').style.display = (form || proc) ? '' : 'none';
-  cxId('rqApproveBox').style.display = (r && r.status === 'PENDING' && cxIsAM()) ? '' : 'none';
+  // the names and dates of the 3 approvers are filled in by the system when they approve; only an old (pre-chain) request can still be typed in
+  var chainLocked = !r || pend || started;
+  ['rqChecked', 'rqNoted', 'rqApprovedBy'].forEach(function (id) { var e = cxId(id); if (e) e.disabled = !wh || chainLocked || !form; });
+  var td = !track;   // PRF # / dates / status only after the request is fully approved
+  ['rqApproved'].forEach(function (id) { var e = cxId(id); if (e) e.disabled = !wh || chainLocked; });
+  ['rqSent', 'rqPrf', 'rqStatus'].forEach(function (id) { var e = cxId(id); if (e) e.disabled = !wh || td; });
+  var rm = cxId('rqRemarks'); if (rm) rm.disabled = !wh;
+  cxId('rqName').readOnly = !!(cxIsReqRole() && form); cxId('rqDept').readOnly = !!(cxIsReqRole() && form && !!cxNorm(localStorage.getItem('ivm_userDepartment') || ''));
+  cxId('rqSaveBtn').style.display = (form || track || (wh && !!r)) ? '' : 'none';
+  var can = !!r && cxCanApprove(r); cxId('rqApproveBox').style.display = can ? '' : 'none';
+  if (can) { var sd = cxStageDef(cxCurStage(r)); cxId('rqApproveBtn').innerHTML = '<i class="bi bi-check-circle"></i> Approve — ' + cxEsc(sd.label) + ' (napirmahan na)'; }
   var info = cxId('rqApprInfo');
-  if (r && r.status === 'PENDING') { info.className = 'alert alert-warning py-2 small'; info.innerHTML = '<i class="bi bi-hourglass-split me-1"></i><b>Naghihintay ng approval</b> ng Asset Manager' + (CX.am ? ' (' + cxEsc(CX.am) + ')' : '') + '.'; info.style.display = ''; }
-  else if (r && r.status === 'REJECTED') { info.className = 'alert alert-danger py-2 small'; info.innerHTML = '<i class="bi bi-x-circle me-1"></i><b>Rejected</b>' + (r.approval_note ? ' — ' + cxEsc(r.approval_note) : ''); info.style.display = ''; }
-  else if (r && r.approved_at) { info.className = 'alert alert-success py-2 small'; info.innerHTML = '<i class="bi bi-check-circle me-1"></i><b>Approved</b> ni ' + cxEsc(r.noted_by || 'Asset Manager') + ' · ' + cxEsc(cxFmt(String(r.approved_at).slice(0, 10))) + (r.approval_note ? ' — ' + cxEsc(r.approval_note) : ''); info.style.display = ''; }
-  else info.style.display = 'none';
+  if (!r) { info.style.display = 'none'; return; }
+  var hint = '';
+  if (r.status === 'PENDING') {
+    var cur = cxCurStage(r), sd2 = cxStageDef(cur), n = cxApprNames(r, cur);
+    if (can) hint = '<div class="mt-2"><b>Ikaw ang susunod na approver.</b> Pirmahan muna ang hard copy, tapos pindutin ang <b>Approve</b> sa baba.</div>';
+    else if (mine) hint = '<div class="mt-2">I-print ang form, ipapirma kay <b>' + cxEsc(sd2.label) + (n ? ' (' + cxEsc(n) + ')' : '') + '</b>, at i-notify siya na may for sign. Siya ang mag-a-approve dito sa system pagkatapos pumirma.</div>';
+    else hint = '<div class="mt-2">Naghihintay ng pirma at approval ni <b>' + cxEsc(sd2.label) + (n ? ' (' + cxEsc(n) + ')' : '') + '</b>.</div>';
+    if (!n && !cxIsAdmin()) hint += '<div class="mt-1 text-danger">Walang naka-set na ' + cxEsc(sd2.label) + (cur === 'DEPT' ? ' para sa department na "' + cxEsc(r.department || '—') + '"' : '') + '. Sabihan ang admin.</div>';
+    info.className = 'alert alert-warning py-2 small'; info.innerHTML = cxChainHtml(r) + hint; info.style.display = '';
+  } else if (r.status === 'REJECTED') {
+    info.className = 'alert alert-danger py-2 small'; info.innerHTML = cxChainHtml(r) + '<div class="mt-2"><i class="bi bi-x-circle me-1"></i><b>Rejected</b>' + (r.rejected_stage ? ' ni ' + cxEsc(cxStageDef(r.rejected_stage).label) : '') + (r.approval_note ? ' — ' + cxEsc(r.approval_note) : '') + '</div>'; info.style.display = '';
+  } else if (r.top_approved_at) {
+    info.className = 'alert alert-success py-2 small'; info.innerHTML = cxChainHtml(r) + (r.approval_note ? '<div class="mt-2">' + cxEsc(r.approval_note) + '</div>' : '') + (r.status === 'APPROVED' && !cxNorm(r.prf_no) ? '<div class="mt-2"><b>Fully approved.</b> Ilagay ang PRF # sa tab 2 kapag may PRF na.</div>' : ''); info.style.display = '';
+  } else if (r.approved_at) {   // approved before the 3-step chain existed
+    info.className = 'alert alert-success py-2 small'; info.innerHTML = '<i class="bi bi-check-circle me-1"></i><b>Approved</b> ni ' + cxEsc(r.noted_by || 'Asset Manager') + ' · ' + cxEsc(cxFmt(String(r.approved_at).slice(0, 10))) + (r.approval_note ? ' — ' + cxEsc(r.approval_note) : ''); info.style.display = '';
+  } else info.style.display = 'none';
 }
 function cxRenderRl() {
   cxId('rqLines').innerHTML = CX.rl.map(function (l, i) {
@@ -402,17 +515,16 @@ function cxAddReqLine() { CX.rl.push(cxBlankRl()); cxRenderRl(); var inp = cxId(
 function cxDelRl(i) { CX.rl.splice(i, 1); if (!CX.rl.length) CX.rl.push(cxBlankRl()); cxRenderRl(); }
 function cxRenderTrack() {
   var P = CX.perm || {};
-  var procF = { prf_no: 1, po_no: 1, unit_price: 1, date_purchased: 1 };
-  cxId('rqTrack').innerHTML = CX.rl.map(function (l, i) {
+    cxId('rqTrack').innerHTML = CX.rl.map(function (l, i) {
     var f = function (k, type, extra) {
-      var can = P.wh || (P.proc && procF[k] && l.id);
+      var can = !!P.track;
       return '<input class="form-control" type="' + type + '" value="' + cxEsc(l[k] == null ? '' : l[k]) + '" oninput="cxTrk(' + i + ',\'' + k + '\',this.value,\'' + type + '\')" ' + (can ? '' : 'disabled ') + (extra || '') + '>';
     };
     var rc = cxRecv(l), rcTxt;
     if (rc.qty > 0) rcTxt = '<span class="cx-recv"' + (rc.complete ? '' : ' style="color:#b45309"') + '>📦 ' + cxNum(rc.qty) + (rc.need ? ' / ' + cxNum(rc.need) : '') + (rc.complete ? ' ✓' : ' partial') + '</span><div class="small text-muted">' + cxEsc(rc.no) + (rc.date ? ' · ' + cxEsc(cxFmt(rc.date)) : '') + '</div>';
     else if (rc.unm) rcTxt = '<span class="cx-recv" style="color:#b45309">MRR ' + cxEsc(rc.unm) + ' — i-confirm ang qty</span>';
     else rcTxt = '<span class="text-muted small">—</span>';
-    if (P.wh && l.id) rcTxt += '<input class="form-control mt-1" type="number" min="0" step="any" placeholder="qty received" title="Warehouse: itama ang natanggap na qty kung mali ang auto-match" value="' + cxEsc(l.received_qty == null ? '' : l.received_qty) + '" oninput="cxTrk(' + i + ',\'received_qty\',this.value,\'number\')">';
+    if (P.track && l.id) rcTxt += '<input class="form-control mt-1" type="number" min="0" step="any" placeholder="qty received" title="Warehouse: itama ang natanggap na qty kung mali ang auto-match" value="' + cxEsc(l.received_qty == null ? '' : l.received_qty) + '" oninput="cxTrk(' + i + ',\'received_qty\',this.value,\'number\')">';
     return '<tr><td class="small">' + cxEsc(l.description || '(no description)') + (l.qty ? ' <span class="text-muted">×' + cxNum(l.qty) + '</span>' : '') + '</td>' +
       '<td>' + f('prf_no', 'text', 'maxlength="40"') + '</td><td>' + f('po_no', 'text', 'maxlength="40"') + '</td><td>' + f('unit_price', 'number', 'min="0" step="any"') + '</td>' +
       '<td class="text-end small fw-bold" id="rqAmt' + i + '">' + (Number(l.qty || 0) * Number(l.unit_price || 0) > 0 ? cxPeso(Number(l.qty || 0) * Number(l.unit_price || 0)) : '—') + '</td>' +
@@ -438,7 +550,7 @@ function cxReqHeadFromForm() {
     requested_by: cxNorm(cxId('rqName').value) || null, location_sof: cxNorm(cxId('rqLoc').value) || null,
     date_requested: cxId('rqDate').value || null, date_needed: cxId('rqNeed').value || null,
     request_type: cxRadioVal('rqReq'), capex_type: capex, capex_type_other: capex === 'Others' ? (cxNorm(cxId('rqCapexOther').value) || null) : null,
-    purpose: cxNorm(cxId('rqPurpose').value) || null, checked_by: cxNorm(cxId('rqChecked').value) || null, noted_by: cxNorm(cxId('rqNoted').value) || null, approved_by: cxNorm(cxId('rqApprovedBy').value) || null,
+    department: cxNorm(cxId('rqDept').value) || null, purpose: cxNorm(cxId('rqPurpose').value) || null, checked_by: cxNorm(cxId('rqChecked').value) || null, noted_by: cxNorm(cxId('rqNoted').value) || null, approved_by: cxNorm(cxId('rqApprovedBy').value) || null,
     date_approved: cxId('rqApproved').value || null, date_sent_proc: cxId('rqSent').value || null, prf_no: cxNorm(cxId('rqPrf').value) || null, remarks: cxNorm(cxId('rqRemarks').value) || null
   };
 }
@@ -454,15 +566,20 @@ function cxCleanRl() {
   });
 }
 async function cxSaveReq() {
-  if (CX.perm.proc && !CX.perm.form && !CX.perm.wh) return cxSaveProc();
+  if (CX.setupChain) return cxToast('Patakbuhin muna ang capex-approval-chain.sql sa Supabase.');
   if (!CX.perm.form && !CX.perm.wh) return cxToast('Hindi mo na ma-e-edit ang request na ito.');
   var head = cxReqHeadFromForm(), lines = cxCleanRl();
   if (!head.requested_by) return cxToast('Ilagay ang Name ng nag-request.');
   if (!lines.length) return cxToast('Maglagay ng kahit isang item.');
   var chosen = cxId('rqStatus').value; head.status = chosen || cxSuggestStatus(head, lines);
+  if (window.erpFmtPrfList && head.prf_no) head.prf_no = window.erpFmtPrfList(head.prf_no) || null;   // same format as the MRR: PRF#26-878
+  if (CX.editReq && CX.editReq.status === 'APPROVED' && head.prf_no && head.status === 'APPROVED') head.status = 'FOR PROCUREMENT';   // PRF # typed → waiting for the item
+  if (!CX.editReq || CX.editReq.status === 'PENDING') {   // approval fields belong to the approvers, never to the form
+    ['checked_by', 'noted_by', 'approved_by', 'date_approved', 'date_sent_proc', 'prf_no'].forEach(function (k) { delete head[k]; });
+    if (CX.editReq) delete head.status; else head.status = 'PENDING';
+  }
   if (!CX.perm.wh) {   // employee: only what the form itself asks; a new request always starts as PENDING for the Asset Manager
     ['checked_by', 'noted_by', 'approved_by', 'date_approved', 'date_sent_proc', 'prf_no', 'remarks'].forEach(function (k) { delete head[k]; });
-    if (CX.editReq) delete head.status; else head.status = 'PENDING';
     head.requested_by = cxNorm(CX.full) || head.requested_by;
   }
   var btn = cxId('rqSaveBtn'); btn.disabled = true;
@@ -645,6 +762,10 @@ function cxPrintDialog(kind, id, draft) {
     rec = (kind === 'capex' ? CX.reqs : CX.accs).filter(function (x) { return Number(x.id) === Number(id); })[0];
     if (!rec) return;
     lines = kind === 'capex' ? (rec.erp_capex_lines || []) : (rec.erp_accountability_lines || []);
+  }
+  if (kind === 'capex' && rec) {   // the approvers sign over their printed names
+    rec = Object.assign({}, rec);
+    CX_STAGES.forEach(function (st) { if (!cxNorm(rec[st.name])) { var n = cxApprNames(rec, st.k); if (n) rec[st.name] = n.split(' / ')[0]; } });
   }
   CX.pm = { kind: kind, rec: rec, lines: lines };
   var p = cxPmPrefs();
