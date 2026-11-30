@@ -353,6 +353,13 @@
       label: 'Help',
       items: [
         {
+          id: 'tickets',
+          label: 'Tickets',
+          icon: 'bi-life-preserver',
+          href: 'tickets.html',
+          roles: ['warehouse', 'production', 'procurement', 'finance', 'management', 'dev']
+        },
+        {
           id: 'about',
           label: 'About GEMCOR ERP',
           icon: 'bi-info-circle',
@@ -403,6 +410,7 @@
     'new-mrs': 'New MRS — With JO',
     'new-mrs-manual': 'New MRS — Manual (No JO)',
     'block-blast': 'Break Room',
+    'tickets': 'Tickets',
     'about': 'About GEMCOR ERP'
   };
 
@@ -1052,6 +1060,15 @@
       if (window.erpProfile) window.erpProfile.open();
     });
   };
+
+  // "Report a problem / Request" tab + form — available on every page that has the nav (see erp-report.js, tickets.sql)
+  (function loadReportWidget() {
+    try {
+      if (window.ErpReport || document.querySelector('script[src*="erp-report.js"]')) return;
+      var s = document.createElement('script'); s.src = 'erp-report.js'; s.defer = true;
+      document.head.appendChild(s);
+    } catch (e) {}
+  })();
 
   window.erpRenderNav = renderNav;
   window.erpNavState = {

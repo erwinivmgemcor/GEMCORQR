@@ -19,7 +19,8 @@
     // A type that is missing here never alerts; it stays bell-only (e.g. new_prf).
     sounds: { new_request: 'request', completed: 'done', partial: 'partial',
              stock_out: 'alarm', stock_conflict: 'alarm', stock_low: 'low', ar_attached: 'done',
-             capex_pending: 'request', capex_proc: 'request', capex_appr: 'done', capex_recv: 'done' },
+             capex_pending: 'request', capex_proc: 'request', capex_appr: 'done', capex_recv: 'done',
+             ticket_new: 'request', ticket_reply: 'request', ticket_update: 'done' },
     summaryAbove: 3,     // more fresh items than this => one summary toast per type
     maxToasts: 4,
     toastMs: 9000,
@@ -275,6 +276,9 @@
                 : type === 'capex_proc'    ? c + ' approved CAPEX need PRF / PO'
                 : type === 'capex_appr'    ? c + ' CAPEX decision(s)'
                 : type === 'capex_recv'    ? c + ' CAPEX item(s) arrived'
+                : type === 'ticket_new'    ? c + ' new ticket(s)'
+                : type === 'ticket_reply'  ? c + ' ticket(s) with a reply'
+                : type === 'ticket_update' ? c + ' ticket update(s)'
                 : type === 'new_request' ? c + ' new requests'
                 : type === 'completed'   ? c + ' requests served'
                 : c + ' requests partially served';

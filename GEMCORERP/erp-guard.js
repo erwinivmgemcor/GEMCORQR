@@ -23,13 +23,14 @@
     'about.html',        // About / FAQs / Process flow
     'sof-tracker.html',  // SOF Tracker (view-only for production)
     'item-catalog.html', // Item Catalog (read-only: code, description, category, unit)
-    'capex.html'         // CAPEX: employee files own request, sees only own (see capex.js)
+    'capex.html',        // CAPEX: employee files own request, sees only own (see capex.js)
+    'tickets.html'       // Tickets: report a bug / request a function, sees only own tickets (see tickets.js)
   ];
   
   // Procurement / Finance: read-only, specific pages only
   var VIEWER_PAGES = {
-    procurement: ['mrr-monitoring.html', 'prf-monitor.html', 'capex.html', 'replenishment.html', 'sof-tracker.html', 'item-catalog.html', 'chat.html', 'about.html', 'block-blast.html'],
-    finance: ['management-dashboard.html', 'mrif-monitoring.html', 'project-costing.html', 'scrap-monitor.html', 'capex.html', 'item-catalog.html', 'chat.html', 'about.html', 'block-blast.html']
+    procurement: ['mrr-monitoring.html', 'prf-monitor.html', 'capex.html', 'replenishment.html', 'sof-tracker.html', 'item-catalog.html', 'chat.html', 'about.html', 'block-blast.html', 'tickets.html'],
+    finance: ['management-dashboard.html', 'mrif-monitoring.html', 'project-costing.html', 'scrap-monitor.html', 'capex.html', 'item-catalog.html', 'chat.html', 'about.html', 'block-blast.html', 'tickets.html']
   };
   var VIEWER_HOME = { procurement: 'mrr-monitoring.html', finance: 'mrif-monitoring.html' };
 
@@ -69,7 +70,9 @@
           var scrapAr = _getCurrentPage() === 'scrap-monitor.html' && m === 'PATCH' && /\/rest\/v1\/erp_scrap_sales\?id=eq\.\d+/.test(url);
           // CAPEX: Procurement may PATCH request / item lines (PRF, PO, status); the Asset Manager's approval is also a PATCH. No create / delete.
           var capexPatch = _getCurrentPage() === 'capex.html' && ((m === 'PATCH' && /\/rest\/v1\/erp_capex_(requests|lines|settings)\?/.test(url)) || (m === 'POST' && /\/rest\/v1\/erp_capex_approvals(\?|$)/.test(url)));
-          if (m !== 'GET' && m !== 'HEAD' && m !== 'OPTIONS' && url.indexOf('/rest/v1/') !== -1 && !SAFE.test(url) && !scrapAr && !capexPatch) {
+          // TICKETS: any role may file a ticket and comment (POST only). Status changes (PATCH) are Dev-only and Dev is never read-only on tickets.html.
+          var ticketPost = m === 'POST' && /\/rest\/v1\/erp_ticket(s|_comments)(\?|$)/.test(url);
+          if (m !== 'GET' && m !== 'HEAD' && m !== 'OPTIONS' && url.indexOf('/rest/v1/') !== -1 && !SAFE.test(url) && !scrapAr && !capexPatch && !ticketPost) {
             console.warn('[ERP Guard] Read-only role blocked ' + m + ' ' + url);
             _viewOnlyToast(role);
             return Promise.resolve(new Response(JSON.stringify({ error: 'Read-only access' }), { status: 403, headers: { 'Content-Type': 'application/json' } }));
@@ -81,7 +84,7 @@
       document.addEventListener('DOMContentLoaded', function() {
         var b = document.createElement('div');
         b.className = 'erp-readonly-badge';
-        b.textContent = (role === 'management' || role === 'dev') ? 'VIEW ONLY · ' + role.toUpperCase() : _getCurrentPage() === 'scrap-monitor.html' ? role.toUpperCase() + ' · AR No. entry only' : (_getCurrentPage() === 'capex.html' ? role.toUpperCase() + ' · PRF / PO entry & approval only' : 'READ-ONLY · ' + role.toUpperCase());
+        b.textContent = _getCurrentPage() === 'tickets.html' ? role.toUpperCase() + ' · can report & reply only' : (role === 'management' || role === 'dev') ? 'VIEW ONLY · ' + role.toUpperCase() : _getCurrentPage() === 'scrap-monitor.html' ? role.toUpperCase() + ' · AR No. entry only' : (_getCurrentPage() === 'capex.html' ? role.toUpperCase() + ' · PRF / PO entry & approval only' : (_getCurrentPage() === 'tickets.html' ? role.toUpperCase() + ' · can report & reply only' : 'READ-ONLY · ' + role.toUpperCase()));
         document.body.appendChild(b);
       });
     } catch (e) {}
@@ -149,7 +152,7 @@
     }
     // Dev: full access on technical pages, view-only on every business page
     if (role === 'dev') {
-      if (TECH_PAGES.indexOf(currentPage) === -1) _applyReadOnly('dev');
+      if (TECH_PAGES.indexOf(currentPage) === -1 && currentPage !== 'tickets.html') _applyReadOnly('dev');   // Dev manages tickets on tickets.html
       return;
     }
     // Management: every business page, view-only (CAPEX approval is the one allowed write, see capexPatch)

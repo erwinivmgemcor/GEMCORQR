@@ -91,6 +91,9 @@ async function fetchNotifications() {
     // CAPEX workflow (approval / procurement / arrival) — fails quietly if capex-workflow.sql was not run
     try { notifications = notifications.concat(await fetchCapexNotifications()); } catch (e) { console.warn('[CAPEX notif]', e && e.message); }
 
+    // Tickets (bug / request) — fails quietly if tickets.sql was not run
+    try { notifications = notifications.concat(await fetchTicketNotifications()); } catch (e) { console.warn('[Ticket notif]', e && e.message); }
+
     // Stock / conflict alerts (warehouse): bell-only here; their sound/toast is handled by stock-alerts.js
     var stockItems = [];
     if (_notifState.userRole === 'warehouse' && window.erpStockAlerts) {
@@ -308,6 +311,45 @@ async function fetchCapexNotifications() {
         subtitle: 'CRF ' + r.crf_no + ' · ' + (parts.length ? parts.join(', ') : g.ls[0].description),
         meta: 'MRR ' + docsByPo[p].map(function (d) { return d.doc_no; }).join(', ') + ' · PO ' + latest.po_no + ' · Requestor: ' + (r.requested_by || '—'), timestamp: latest.created_at, link: 'capex.html', docNo: r.crf_no });
     });
+  });
+  return out;
+}
+
+// ═══════════════════════════════════════════════════════════
+// TICKETS — Dev: bagong ticket / sagot ng user. Lahat: update ni Dev sa sarili nilang ticket (14 araw).
+// Ang read / unread ay hawak ng karaniwang notification system (id + timestamp ng huling activity).
+// ═══════════════════════════════════════════════════════════
+async function fetchTicketNotifications() {
+  var role = _notifState.userRole, user = _notifState.username, out = [];
+  if (!user) return out;
+  var closed = { 'DONE': 1, 'WONT DO': 1, 'DUPLICATE': 1 };
+  var cols = 'select=id,ticket_no,type,title,priority,status,created_by,created_by_name,needs_dev,last_actor_role,last_activity_at,created_at';
+  var typeLbl = { BUG: 'Bug', FEATURE: 'New function', QUESTION: 'Question' };
+  var stLbl = { 'NEW': 'New', 'ACKNOWLEDGED': 'Acknowledged', 'IN PROGRESS': 'In Progress', 'NEEDS INFO': 'Needs Info', 'DONE': 'Done', 'WONT DO': "Won't Do", 'DUPLICATE': 'Duplicate' };
+
+  if (role === 'dev') {
+    var q = await erpFetch('erp_tickets', cols + '&needs_dev=eq.true&order=last_activity_at.desc&limit=60') || [];
+    q.forEach(function (t) {
+      if (closed[t.status]) return;
+      var isNew = t.status === 'NEW';
+      out.push({ id: 'tkt_dev_' + t.id, type: isNew ? 'ticket_new' : 'ticket_reply', icon: isNew ? 'bi-life-preserver' : 'bi-chat-left-text',
+        iconColor: t.priority === 'URGENT' ? '#dc2626' : (isNew ? '#f59e0b' : '#2563eb'),
+        title: (isNew ? 'New ticket' : 'Reply on ticket') + (t.priority === 'URGENT' ? ' · URGENT' : ''),
+        subtitle: t.ticket_no + ' · ' + t.title,
+        meta: (typeLbl[t.type] || t.type) + ' · by ' + (t.created_by_name || t.created_by),
+        timestamp: t.last_activity_at || t.created_at, link: 'tickets.html#' + encodeURIComponent(t.ticket_no), docNo: t.ticket_no });
+    });
+  }
+
+  var since = new Date(Date.now() - 14 * 86400000).toISOString();
+  var mine = await erpFetch('erp_tickets', cols + '&created_by=eq.' + encodeURIComponent(user) + '&last_actor_role=eq.dev&last_activity_at=gte.' + encodeURIComponent(since) + '&order=last_activity_at.desc&limit=30') || [];
+  mine.forEach(function (t) {
+    var ask = t.status === 'NEEDS INFO', done = !!closed[t.status];
+    out.push({ id: 'tkt_user_' + t.id, type: ask ? 'ticket_reply' : 'ticket_update', icon: ask ? 'bi-question-circle' : (done ? 'bi-check-circle' : 'bi-arrow-repeat'),
+      iconColor: ask ? '#ea580c' : (done ? '#16a34a' : '#2563eb'),
+      title: ask ? 'Dev needs more info on your ticket' : (done ? 'Your ticket is ' + (stLbl[t.status] || t.status) : 'Update on your ticket'),
+      subtitle: t.ticket_no + ' · ' + t.title, meta: 'Status: ' + (stLbl[t.status] || t.status),
+      timestamp: t.last_activity_at, link: 'tickets.html#' + encodeURIComponent(t.ticket_no), docNo: t.ticket_no });
   });
   return out;
 }
