@@ -8,7 +8,7 @@
 
 var AR_FORMS = 'erp_ar_forms', AR_SET = 'erp_ar_settings', AR_CNT = 'erp_ar_counter', AR_LOG = 'erp_ar_log';
 var AR_UNITS = ['PCS', 'SETS', 'PAIRS', 'BOX', 'ROLL', 'LOT', 'KG', 'METERS', 'UNIT'];
-var AR = { forms: [], st: null, year: new Date().getFullYear(), tab: 'ar', canEdit: false, user: '', full: '', role: '',
+var AR = { joId: 0, joTimer: null, sug: null, forms: [], st: null, year: new Date().getFullYear(), tab: 'ar', canEdit: false, user: '', full: '', role: '',
            rec: null, lines: [], snap: '', loadId: 0, next: null, pm: {}, draft: null, voidId: null, catTimer: null, prevTimer: null };
 
 function arId(id) { return document.getElementById(id); }
@@ -182,7 +182,9 @@ function arOpenForm(id) {
     var list = f.key === 'to_name' ? ' list="arToList"' : f.key === 'client_name' ? ' list="arClientList"' : '';
     html += '<div class="' + arColFor(f.span) + '"><label class="form-label small fw-bold" for="arF_' + arEsc(f.key) + '">' + arEsc(String(f.label).replace(/:\s*$/, '')) + '</label>' +
       (f.key === 'purpose' ? '<input type="text" class="form-control" id="arF_' + arEsc(f.key) + '" data-key="' + arEsc(f.key) + '" maxlength="300" value="' + arEsc(v || '') + '">' :
-        '<input type="text" class="form-control" id="arF_' + arEsc(f.key) + '" data-key="' + arEsc(f.key) + '" maxlength="200"' + list + ' autocomplete="off" value="' + arEsc(v || '') + '">') + '</div>';
+        '<input type="text" class="form-control" id="arF_' + arEsc(f.key) + '" data-key="' + arEsc(f.key) + '" maxlength="200"' + list + ' autocomplete="off" value="' + arEsc(v || '') + '"' +
+          (f.key === 'jo_no' ? ' oninput="arJoTyped()" onchange="arJoLookup()" onkeydown="if(event.key===\'Enter\'){event.preventDefault();arJoLookup();}"' : (f.key === 'sof_no' || f.key === 'client_name') ? ' oninput="this.dataset.auto=\'\'"' : '') + '>') +
+      (f.key === 'jo_no' ? '<div class="form-text ar-jo-hint" id="arJoHint"></div>' : '') + '</div>';
   });
   var uniq = function (k) { var s = {}; AR.forms.forEach(function (f) { if (f[k]) s[f[k]] = 1; }); return Object.keys(s).sort().map(function (x) { return '<option value="' + arEsc(x) + '">'; }).join(''); };
   html += '<datalist id="arToList">' + uniq('to_name') + '</datalist><datalist id="arClientList">' + uniq('client_name') + '</datalist>';
@@ -230,7 +232,7 @@ function arRenderLines() {
     var rows = Math.max(1, Math.min(6, String(l.description || '').split('\n').length));
     return '<tr><td class="text-muted small">' + (i + 1) + '</td>' +
       '<td><input type="text" class="form-control" maxlength="12" placeholder="' + (i + 1) + '" value="' + arEsc(l.item_no) + '" oninput="arLineSet(' + i + ',\'item_no\',this.value)"></td>' +
-      '<td><textarea class="form-control" rows="' + rows + '" maxlength="600" oninput="arLineSet(' + i + ',\'description\',this.value);this.rows=Math.max(1,Math.min(6,this.value.split(\'\\n\').length))">' + arEsc(l.description) + '</textarea></td>' +
+      '<td><textarea class="form-control" rows="' + rows + '" maxlength="600" oninput="arLineSet(' + i + ',\'description\',this.value);this.rows=Math.max(1,Math.min(6,this.value.split(\'\\n\').length));arSugShow(this,' + i + ')" onkeydown="arSugKey(event,' + i + ')" onblur="arSugHideSoon()" autocomplete="off">' + arEsc(l.description) + '</textarea></td>' +
       '<td><input type="number" class="form-control" min="0" step="any" value="' + arEsc(l.qty == null ? '' : l.qty) + '" oninput="arLineSet(' + i + ',\'qty\',this.value)"></td>' +
       '<td><input type="text" class="form-control" list="arUnitList" maxlength="20" value="' + arEsc(l.unit) + '" oninput="arLineSet(' + i + ',\'unit\',this.value)" onkeydown="arUnitKey(event,' + i + ')"></td>' +
       (showRem ? '<td><input type="text" class="form-control" maxlength="200" value="' + arEsc(l.remarks) + '" oninput="arLineSet(' + i + ',\'remarks\',this.value)"></td>' : '') +
@@ -250,6 +252,87 @@ function arInsertLine(i) { AR.lines.splice(i + 1, 0, arBlankLine()); arRenderLin
 function arDelLine(i) { AR.lines.splice(i, 1); if (!AR.lines.length) AR.lines.push(arBlankLine()); arRenderLines(); }
 function arMoveLine(i, d) { var j = i + d; if (j < 0 || j >= AR.lines.length) return; var t = AR.lines[i]; AR.lines[i] = AR.lines[j]; AR.lines[j] = t; arRenderLines(); }
 function arUnitKey(e, i) { if (e.key === 'Enter' && i === AR.lines.length - 1) { e.preventDefault(); arAddLine(); } }
+
+
+// ═══════════════ JO → SOF / CLIENT (parehong source ng MRIF: erp_sof_cache) ═══════════════
+function arJoTyped() { clearTimeout(AR.joTimer); AR.joTimer = setTimeout(arJoLookup, 600); }
+async function arJoLookup() {
+  clearTimeout(AR.joTimer);
+  var jo = arId('arF_jo_no'), hint = arId('arJoHint'); if (!jo || jo.disabled) return;
+  var q = arNorm(jo.value), my = ++AR.joId;
+  if (hint) hint.innerHTML = '';
+  if (q.length < 4 || !/^[A-Za-z0-9\-\/]+$/.test(q)) return;       // "N/A", blangko, atbp. — hindi hahanapin
+  if (hint) hint.innerHTML = '<span class="text-muted">Hinahanap sa SOF Monitoring…</span>';
+  try {
+    var rows = await erpFetch('erp_sof_cache', 'select=sof_no,client_name,project_name&jo_no=eq.' + encodeURIComponent(q) + '&limit=1');
+    if (my !== AR.joId || arNorm(jo.value) !== q) return;           // may bago nang tinype
+    if (!rows || !rows.length) { ['arF_sof_no', 'arF_client_name'].forEach(function (id) { var el = arId(id); if (el && el.dataset.auto === '1') { el.value = ''; el.dataset.auto = ''; } });   // alisin ang auto-fill ng nakaraang JO
+      if (hint) hint.innerHTML = '<span class="text-warning"><i class="bi bi-exclamation-triangle"></i> JO ' + arEsc(q) + ' — wala sa SOF Monitoring. Puwede mong i-type ang SOF / Client.</span>'; return; }
+    var s = rows[0], sof = arId('arF_sof_no'), cl = arId('arF_client_name'), filled = [];
+    // pinupunan lang kung blangko, o kung galing din sa auto-fill (hindi ginagalaw ang manu-manong tinype)
+    if (sof && s.sof_no && (!arNorm(sof.value) || sof.dataset.auto === '1')) { sof.value = s.sof_no; sof.dataset.auto = '1'; filled.push('SOF ' + s.sof_no); }
+    if (cl && s.client_name && (!arNorm(cl.value) || cl.dataset.auto === '1')) { cl.value = s.client_name; cl.dataset.auto = '1'; filled.push(s.client_name); }
+    if (hint) hint.innerHTML = '<span class="text-success"><i class="bi bi-check-circle-fill"></i> Nahanap: SOF# ' + arEsc(s.sof_no || '—') + ' — ' + arEsc(s.client_name || '') + '</span>';
+  } catch (e) { console.warn('[AR] JO lookup', e); if (hint) hint.innerHTML = '<span class="text-muted">Hindi ma-check ang JO ngayon.</span>'; }
+}
+
+// ═══════════════ ITEM SUGGEST (galing sa history ng mga AR) ═══════════════
+function arSugIndex() {
+  if (AR.sugIdx && AR.sugFor === AR.forms) return AR.sugIdx;
+  var map = {};
+  AR.forms.forEach(function (f) {
+    if (f.status === 'VOID') return;
+    (f.erp_ar_lines || []).forEach(function (l) {
+      var d = String(l.description || '').replace(/[ \t]+$/gm, '').trim(); if (!d) return;
+      var k = d.toLowerCase().replace(/\s+/g, ' '), e = map[k] || (map[k] = { d: d, n: 0, u: {}, k: k, last: 0 });
+      e.n++; if (l.unit) { var u = String(l.unit).trim(); e.u[u] = (e.u[u] || 0) + 1; }
+      e.last = Math.max(e.last, f.ar_no || 0);
+    });
+  });
+  AR.sugIdx = Object.keys(map).map(function (k) { var e = map[k], bu = '', bn = 0; Object.keys(e.u).forEach(function (u) { if (e.u[u] > bn) { bn = e.u[u]; bu = u; } }); e.unit = bu; return e; });
+  AR.sugFor = AR.forms; return AR.sugIdx;
+}
+function arSugBox() {
+  var b = arId('arSug'); if (b) return b;
+  b = document.createElement('div'); b.id = 'arSug'; b.className = 'ar-sug'; b.style.display = 'none';
+  b.addEventListener('mousedown', function (e) { var it = e.target.closest('[data-k]'); if (it) { e.preventDefault(); arSugPick(Number(it.dataset.k)); } });
+  document.body.appendChild(b); return b;
+}
+function arSugShow(ta, i) {
+  var q = arNorm(String(ta.value).split('\n')[0]).toLowerCase(), box = arSugBox();
+  if (q.length < 2) return arSugClose();
+  var toks = q.split(' '), res = arSugIndex().filter(function (e) { return e.k !== q && toks.every(function (t) { return e.k.indexOf(t) !== -1; }); });
+  res.sort(function (a, b) { var ap = a.k.indexOf(q) === 0 ? 1 : 0, bp = b.k.indexOf(q) === 0 ? 1 : 0; return (bp - ap) || (b.n - a.n) || (b.last - a.last); });
+  AR.sug = { i: i, rows: res.slice(0, 8), sel: -1 };
+  if (!AR.sug.rows.length) return arSugClose();
+  arSugDraw();
+  var r = ta.getBoundingClientRect(), w = Math.max(r.width, 340);
+  box.style.left = Math.max(6, Math.min(r.left, window.innerWidth - w - 6)) + 'px'; box.style.width = w + 'px';
+  var below = window.innerHeight - r.bottom, h = Math.min(box.scrollHeight || 260, 280);
+  box.style.top = (below >= h + 8 || below >= r.top ? r.bottom + 2 : Math.max(6, r.top - h - 2)) + 'px';
+  box.style.display = '';
+}
+function arSugDraw() {
+  var s = AR.sug; if (!s) return;
+  arSugBox().innerHTML = '<div class="ar-sug-h">Mula sa mga nakaraang AR</div>' + s.rows.map(function (e, k) {
+    return '<div class="ar-sug-i' + (k === s.sel ? ' on' : '') + '" data-k="' + k + '"><span class="d">' + arEsc(e.d.split('\n')[0]) + '</span><span class="m">' + (e.unit ? arEsc(e.unit) + ' · ' : '') + e.n + '×</span></div>';
+  }).join('');
+}
+function arSugKey(ev, i) {
+  var s = AR.sug, box = arId('arSug'); if (!s || !box || box.style.display === 'none' || s.i !== i) return;
+  if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); var n = s.rows.length; s.sel = ev.key === 'ArrowDown' ? (s.sel + 1 >= n ? -1 : s.sel + 1) : (s.sel - 1 < -1 ? n - 1 : s.sel - 1); arSugDraw(); var on = box.querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest' }); }
+  else if ((ev.key === 'Enter' || ev.key === 'Tab') && s.sel >= 0) { ev.preventDefault(); arSugPick(s.sel); }
+  else if (ev.key === 'Escape') { ev.stopPropagation(); arSugClose(); }
+}
+function arSugPick(k) {
+  var s = AR.sug; if (!s || !s.rows[k]) return; var e = s.rows[k], l = AR.lines[s.i]; if (!l) return;
+  l.description = e.d; if (!arNorm(l.unit) && e.unit) l.unit = e.unit;
+  arSugClose(); arRenderLines();
+  var tr = arId('arLines').children[s.i]; if (tr) { var q = tr.querySelector('input[type=number]'); if (q) { q.focus(); q.select(); } }
+}
+function arSugClose() { AR.sug = null; var b = arId('arSug'); if (b) b.style.display = 'none'; }
+function arSugHideSoon() { setTimeout(arSugClose, 150); }
+document.addEventListener('scroll', function (e) { var b = arId('arSug'); if (b && e.target && (e.target === b || b.contains(e.target))) return; arSugClose(); }, true);
 
 // Item Catalog lookup — optional; malayang mag-type ng sariling description
 function arCatSearch(q) {
@@ -313,7 +396,11 @@ async function arSave(andPrint) {
 }
 
 // ═══════════════ PRINT ═══════════════
-function arRecForPrint(f) { return Object.assign({}, f, { sig_names: f.sig_names }); }
+function arRecForPrint(f) {   // walang petsa → petsa ng pagkaka-create (maliban sa galing Excel import, na hindi alam ang tunay na petsa)
+  var o = Object.assign({}, f, { sig_names: f.sig_names });
+  if (!o.ar_date && o.created_at && o.created_by !== 'Excel import') o.ar_date = String(o.created_at).slice(0, 10);
+  return o;
+}
 function arPrintRow(id) { var f = arFindForm(id); if (f) arPrintDialog(arRecForPrint(f), arSorted(f.erp_ar_lines), false); }
 function arPrintRec(f, opts) { arpPrint(arRecForPrint(f), arSorted(f.erp_ar_lines), opts || {}, AR.st); }
 function arPrintFromModal() {
