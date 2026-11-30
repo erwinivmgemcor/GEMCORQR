@@ -62,3 +62,12 @@ body.ar-role-production .ar-wh, body.ar-role-procurement .ar-wh, body.ar-role-pr
 .ar-pick .ar-pick-list button { display:block; width:100%; text-align:left; border:0; background:none; padding:6px 10px; font-size:.84rem; }
 .ar-pick .ar-pick-list button:hover { background:#f1f5f9; }
 .ar-log { font-size:.78rem; max-height:140px; overflow:auto; border:1px solid #e5eaf2; border-radius:8px; padding:6px 10px; background:#f8fafc; }
+
+/* JO hint + item suggest */
+.ar-jo-hint { min-height:1.1em; font-size:.72rem; }
+.ar-sug { position:fixed; z-index:3000; background:#fff; border:1px solid #cbd5e1; border-radius:8px; box-shadow:0 8px 24px rgba(15,23,42,.18); max-height:280px; overflow:auto; font-size:.82rem; }
+.ar-sug-h { padding:4px 10px; font-size:.68rem; font-weight:700; color:#64748b; text-transform:uppercase; letter-spacing:.04em; border-bottom:1px solid #eef2f7; }
+.ar-sug-i { display:flex; justify-content:space-between; gap:12px; padding:6px 10px; cursor:pointer; }
+.ar-sug-i:hover, .ar-sug-i.on { background:#e0ecff; }
+.ar-sug-i .d { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ar-sug-i .m { color:#64748b; font-size:.72rem; white-space:nowrap; }
