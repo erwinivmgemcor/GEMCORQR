@@ -36,7 +36,7 @@ function arpDefaults() {
       remarks: { label: 'REMARKS',          show: false, w: 20 }
     },
     sigs: [
-      { label: 'Item Released By:', name: 'ANGEL BAYLE', show: true },
+      { label: 'Item Released By:', name: '', show: true },   // blangko — ang gumagawa ng AR ang awtomatikong inilalagay (tingnan ang ar-form.js)
       { label: 'Item Received By:', name: '',            show: true },
       { label: 'Item Received By:', name: '',            show: true }
     ],
