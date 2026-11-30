@@ -3,8 +3,8 @@
 // v4.0 — Hashed Passwords via Supabase RPC
 // ============================================================
 
-var ROLE_LABELS = { warehouse: 'Warehouse', production: 'Production', procurement: 'Procurement', finance: 'Finance' };
-var ROLE_HOME = { warehouse: 'management-dashboard.html', production: 'my-requests.html', procurement: 'mrr-monitoring.html', finance: 'mrif-monitoring.html' };
+var ROLE_LABELS = { warehouse: 'Warehouse', production: 'Production', procurement: 'Procurement', finance: 'Finance', management: 'Management', dev: 'Dev (IT)' };
+var ROLE_HOME = { warehouse: 'management-dashboard.html', production: 'my-requests.html', procurement: 'mrr-monitoring.html', finance: 'mrif-monitoring.html', management: 'management-dashboard.html', dev: 'admin-users.html' };
 
 var _authState = {
   selectedRole: null,

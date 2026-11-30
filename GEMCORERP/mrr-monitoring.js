@@ -1191,7 +1191,7 @@ function _trnOpenPrint(printContents) {
 // ═══════════════════════════════════════════════════════════
 function _trnCanWrite() {
   var r = localStorage.getItem('ivm_userRole') || '';
-  return r !== 'procurement' && r !== 'finance';
+  return r !== 'procurement' && r !== 'finance' && r !== 'management' && r !== 'dev';
 }
 function _trnJs(s) { return String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'"); }
 function _trnDate(d) { try { return d ? new Date(d).toLocaleDateString() : '—'; } catch (e) { return '—'; } }

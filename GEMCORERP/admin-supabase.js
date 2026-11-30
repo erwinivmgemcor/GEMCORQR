@@ -103,7 +103,7 @@ document.addEventListener('DOMContentLoaded', function() {
   _asc.currentUser = localStorage.getItem('ivm_username') || '';
   _asc.currentFullname = localStorage.getItem('ivm_userFullname') || _asc.currentUser;
   
-  if (localStorage.getItem('ivm_isAdmin') !== 'true') {
+  if (localStorage.getItem('ivm_userRole') !== 'dev') {
     console.warn('[Admin Console] Access denied');
     window.location.replace('management-dashboard.html');
     return;

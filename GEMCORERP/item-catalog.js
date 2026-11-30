@@ -16,7 +16,7 @@ function icatCols() { return _icat.showCost ? 6 : 5; }
 async function icatLoad() {
   try {
     var role = (localStorage.getItem('ivm_userRole') || '').toLowerCase();
-    _icat.showCost = (role === 'finance' || role === 'warehouse');
+    _icat.showCost = (role === 'finance' || role === 'warehouse' || role === 'management' || role === 'dev');
     if (_icat.showCost) { var th = document.getElementById('icatCostTh'); if (th) th.style.display = ''; }
     // Only these columns are requested on purpose (unit_cost only for Finance / Warehouse).
     var rows = await erpFetchAll('erp_items',

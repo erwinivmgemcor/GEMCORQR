@@ -26,8 +26,8 @@ document.addEventListener('DOMContentLoaded', function() {
   _um.currentFullname = localStorage.getItem('ivm_userFullname') || _um.currentUser;
 
   // Double-check admin access
-  if (localStorage.getItem('ivm_isAdmin') !== 'true') {
-    console.warn('[User Management] Access denied');
+  if (localStorage.getItem('ivm_userRole') !== 'dev') {
+    console.warn('[User Management] Access denied (Dev role only)');
     window.location.replace('management-dashboard.html');
     return;
   }
@@ -177,6 +177,8 @@ function umRender() {
       else if (r === 'production') rolesBadges += '<span class="role-badge role-production">PR</span>';
       else if (r === 'procurement') rolesBadges += '<span class="role-badge role-production" style="background:#dbeafe;color:#1e40af;">PC</span>';
       else if (r === 'finance') rolesBadges += '<span class="role-badge role-production" style="background:#ede9fe;color:#5b21b6;">FN</span>';
+      else if (r === 'management') rolesBadges += '<span class="role-badge role-production" style="background:#fee2e2;color:#991b1b;">MG</span>';
+      else if (r === 'dev') rolesBadges += '<span class="role-badge role-production" style="background:#1e293b;color:#e2e8f0;">DEV</span>';
     });
     if (!rolesBadges) rolesBadges = '<span class="text-muted small">—</span>';
 
@@ -263,6 +265,8 @@ function umOpenAddModal() {
   document.getElementById('umRoleProduction').checked = false;
   document.getElementById('umRoleProcurement').checked = false;
   document.getElementById('umRoleFinance').checked = false;
+  document.getElementById('umRoleManagement').checked = false;
+  document.getElementById('umRoleDev').checked = false;
   document.getElementById('umIsAdmin').checked = false;
   document.getElementById('umOriginalUsername').value = '';
   document.getElementById('umReason').value = '';
@@ -302,6 +306,8 @@ async function umOpenEditModal(username) {
   document.getElementById('umRoleProduction').checked = roles.indexOf('production') !== -1;
   document.getElementById('umRoleProcurement').checked = roles.indexOf('procurement') !== -1;
   document.getElementById('umRoleFinance').checked = roles.indexOf('finance') !== -1;
+  document.getElementById('umRoleManagement').checked = roles.indexOf('management') !== -1;
+  document.getElementById('umRoleDev').checked = roles.indexOf('dev') !== -1;
   document.getElementById('umIsAdmin').checked = !!user.is_admin;
 
   document.getElementById('umOriginalUsername').value = user.username;
@@ -433,6 +439,8 @@ async function umSaveUser() {
   var roleProduction = document.getElementById('umRoleProduction').checked;
   var roleProcurement = document.getElementById('umRoleProcurement').checked;
   var roleFinance = document.getElementById('umRoleFinance').checked;
+  var roleManagement = document.getElementById('umRoleManagement').checked;
+  var roleDev = document.getElementById('umRoleDev').checked;
   var isAdmin = document.getElementById('umIsAdmin').checked;
   var reason = document.getElementById('umReason').value.trim();
   var originalUsername = document.getElementById('umOriginalUsername').value;
@@ -440,7 +448,7 @@ async function umSaveUser() {
   if (!username) { erpShowToast('Username is required', 'warning'); return; }
   if (mode === 'add' && !password) { erpShowToast('Password is required for new user', 'warning'); return; }
   if (!fullname) { erpShowToast('Full name is required', 'warning'); return; }
-  if (!roleWarehouse && !roleProduction && !roleProcurement && !roleFinance) {
+  if (!roleWarehouse && !roleProduction && !roleProcurement && !roleFinance && !roleManagement && !roleDev) {
     erpShowToast('Select at least one role', 'warning'); return;
   }
   if (mode === 'edit' && !reason) {
@@ -452,6 +460,8 @@ async function umSaveUser() {
   if (roleProduction) roles.push('production');
   if (roleProcurement) roles.push('procurement');
   if (roleFinance) roles.push('finance');
+  if (roleManagement) roles.push('management');
+  if (roleDev) roles.push('dev');
 
   if (mode === 'add') {
     var existing = _um.allUsers.find(function(u) { return u.username === username; });

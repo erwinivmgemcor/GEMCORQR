@@ -17,7 +17,7 @@
           label: 'Messages',
           icon: 'bi-chat-dots',
           href: 'chat.html',
-          roles: ['warehouse', 'production', 'procurement', 'finance'],
+          roles: ['warehouse', 'production', 'procurement', 'finance', 'management', 'dev'],
           badgeId: 'chatBadgeSidebar'
         }
       ]
@@ -31,37 +31,37 @@
           label: 'Dashboard',
           icon: 'bi-grid-1x2',
           href: 'management-dashboard.html',
-          roles: ['warehouse', 'finance']
+          roles: ['warehouse', 'finance', 'management', 'dev']
         },
         {
           id: 'stock-monitor',
           label: 'Stock Monitor',
           icon: 'bi-box-seam',
           href: 'stock-monitor.html',
-          roles: ['warehouse']
+          roles: ['warehouse', 'management', 'dev']
         },
         {
           id: 'admin-users',
           label: 'User Management',
           icon: 'bi-people-fill',
           href: 'admin-users.html',
-          roles: ['warehouse'],
-          adminOnly: true
+          roles: ['dev'],
+          devOnly: true
         },
         {
           id: 'admin-supabase',
           label: 'Supabase Admin',
           icon: 'bi-database-fill-gear',
           href: 'admin-supabase.html',
-          roles: ['warehouse'],
-          adminOnly: true
+          roles: ['dev'],
+          devOnly: true
         },
         {
           id: 'warehouse-kpi',
           label: 'Warehouse KPI',
           icon: 'bi-speedometer2',
           href: 'warehouse-kpi.html',
-          roles: ['warehouse'],
+          roles: ['warehouse', 'management', 'dev'],
           adminOnly: true
         },
         {
@@ -69,8 +69,8 @@
           label: 'System Health',
           icon: 'bi-activity',
           href: 'system-health.html',
-          roles: ['warehouse'],
-          adminOnly: true
+          roles: ['dev'],
+          devOnly: true
         }
       ]
     },
@@ -83,28 +83,28 @@
           label: 'Item Catalog',
           icon: 'bi-journal-text',
           href: 'item-catalog.html',
-          roles: ['procurement', 'production', 'finance']
+          roles: ['procurement', 'production', 'finance', 'management', 'dev']
         },
         {
           id: 'inventory-count',
           label: 'Inventory Count',
           icon: 'bi-clipboard-check',
           href: 'inventory-count.html',
-          roles: ['warehouse']
+          roles: ['warehouse', 'management', 'dev']
         },
         {
           id: 'replenishment',
           label: 'Replenishment & PRFs',
           icon: 'bi-cart-plus-fill',
           href: 'replenishment.html',
-          roles: ['warehouse']
+          roles: ['warehouse', 'management', 'dev']
         },
         {
           id: 'barcode-generator',
           label: 'Barcode Generator',
           icon: 'bi-upc-scan',
           href: 'barcode-generator.html',
-          roles: ['warehouse']
+          roles: ['warehouse', 'management', 'dev']
         }
       ]
     },
@@ -117,7 +117,7 @@
           label: 'All Requests',
           icon: 'bi-inbox',
           href: 'all-requests.html',
-          roles: ['warehouse'],
+          roles: ['warehouse', 'management', 'dev'],
           badgeId: 'allReqBadgeSidebar'
         },
         {
@@ -125,28 +125,28 @@
           label: 'MRIF — Issuance',
           icon: 'bi-box-arrow-up-right',
           href: 'mrif-list.html',
-          roles: ['warehouse']
+          roles: ['warehouse', 'management', 'dev']
         },
         {
           id: 'mrr-list',
           label: 'MRR — Receiving',
           icon: 'bi-box-arrow-in-down',
           href: 'mrr-list.html',
-          roles: ['warehouse']
+          roles: ['warehouse', 'management', 'dev']
         },
         {
           id: 'mrs-list',
           label: 'MRS — Returns',
           icon: 'bi-arrow-counterclockwise',
           href: 'mrs-list.html',
-          roles: ['warehouse']
+          roles: ['warehouse', 'management', 'dev']
         },
         {
           id: 'edit-requests',
           label: 'Edit Requests',
           icon: 'bi-pencil-square',
           href: 'edit-requests.html',
-          roles: ['warehouse'],
+          roles: ['warehouse', 'management', 'dev'],
           badgeId: 'editReqBadgeSidebar'
         },
         {
@@ -154,21 +154,21 @@
           label: 'Operations Floor',
           icon: 'bi-buildings',
           href: 'ai-agency.html',
-          roles: ['warehouse']
+          roles: ['warehouse', 'management', 'dev']
         },
         {
           id: 'sof-tracker',
           label: 'SOF Tracker',
           icon: 'bi-file-earmark-ruled',
           href: 'sof-tracker.html',
-          roles: ['warehouse', 'procurement']
+          roles: ['warehouse', 'procurement', 'management', 'dev']
         },
         {
           id: 'project-costing',
           label: 'Project Costing',
           icon: 'bi-cash-coin',
           href: 'project-costing.html',
-          roles: ['warehouse', 'finance']
+          roles: ['warehouse', 'finance', 'management', 'dev']
         }
       ]
     },
@@ -181,84 +181,84 @@
           label: 'Weekly Monitoring',
           icon: 'bi-calendar-week',
           href: 'weekly-monitor.html',
-          roles: ['warehouse']
+          roles: ['warehouse', 'management', 'dev']
         },
         {
           id: 'mrif-monitoring',
           label: 'MRIF Monitoring',
           icon: 'bi-clipboard-data',
           href: 'mrif-monitoring.html',
-          roles: ['warehouse', 'finance']
+          roles: ['warehouse', 'finance', 'management', 'dev']
         },
         {
           id: 'prf-monitor',
           label: 'PRF Monitor',
           icon: 'bi-file-earmark-text',
           href: 'replenishment.html#prfs',
-          roles: ['procurement']
+          roles: ['procurement', 'management', 'dev']
         },
         {
           id: 'mrr-monitoring',
           label: 'MRR Monitoring',
           icon: 'bi-clipboard-check',
           href: 'mrr-monitoring.html',
-          roles: ['warehouse', 'procurement']
+          roles: ['warehouse', 'procurement', 'management', 'dev']
         },
         {
           id: 'mrs-monitoring',
           label: 'MRS Monitoring',
           icon: 'bi-arrow-counterclockwise',
           href: 'mrs-monitoring.html',
-          roles: ['warehouse']
+          roles: ['warehouse', 'management', 'dev']
         },
         {
           id: 'item-in-out',
           label: 'Item In & Out',
           icon: 'bi-arrow-left-right',
           href: 'item-in-out.html',
-          roles: ['warehouse']
+          roles: ['warehouse', 'management', 'dev']
         },
         {
           id: 'monthly-movement',
           label: 'Monthly Movement',
           icon: 'bi-table',
           href: 'monthly-movement.html',
-          roles: ['warehouse']
+          roles: ['warehouse', 'management', 'dev']
         },
         {
           id: 'aging-monitor',
           label: 'Aging Monitor',
           icon: 'bi-hourglass-split',
           href: 'aging-monitor.html',
-          roles: ['warehouse']
+          roles: ['warehouse', 'management', 'dev']
         },
         {
           id: 'fixed-assets',
           label: 'Fixed Assets',
           icon: 'bi-building-gear',
           href: 'fixed-assets.html',
-          roles: ['warehouse', 'finance']
+          roles: ['warehouse', 'finance', 'management', 'dev']
         },
         {
           id: 'capex',
           label: 'CAPEX & Accountability',
           icon: 'bi-clipboard2-check',
           href: 'capex.html',
-          roles: ['warehouse', 'finance', 'procurement', 'production']
+          roles: ['warehouse', 'finance', 'procurement', 'production', 'management', 'dev']
         },
         {
           id: 'scrap-monitor',
           label: 'Scrap Monitoring',
           icon: 'bi-recycle',
           href: 'scrap-monitor.html',
-          roles: ['warehouse', 'finance']
+          roles: ['warehouse', 'finance', 'management', 'dev']
         },
         {
           id: 'process-history',
           label: 'Process History',
           icon: 'bi-clock-history',
           href: 'process-history.html',
-          roles: ['warehouse']
+          roles: ['warehouse', 'management', 'dev']
         }
       ]
     },
@@ -344,7 +344,7 @@
           label: 'Crate Blast',
           icon: 'bi-controller',
           href: 'block-blast.html',
-          roles: ['warehouse', 'production', 'procurement', 'finance']
+          roles: ['warehouse', 'production', 'procurement', 'finance', 'management', 'dev']
         }
       ]
     },
@@ -357,7 +357,7 @@
           label: 'About GEMCOR ERP',
           icon: 'bi-info-circle',
           href: 'about.html',
-          roles: ['warehouse', 'production', 'procurement', 'finance']
+          roles: ['warehouse', 'production', 'procurement', 'finance', 'management', 'dev']
         }
       ]
     }
@@ -430,9 +430,10 @@
   }
 
   function _isAllowed(item, userRole) {
+    if (item.devOnly) return userRole === 'dev';
     if (item.adminOnly) {
       var isAdmin = localStorage.getItem('ivm_isAdmin') === 'true';
-      if (!isAdmin) return false;
+      if (!isAdmin && userRole !== 'management' && userRole !== 'dev') return false;
     }
     if (!item.roles) return true;
     return item.roles.indexOf(userRole) !== -1;

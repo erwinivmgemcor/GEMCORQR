@@ -68,9 +68,10 @@
           // Scrap Monitoring: Finance may only PATCH a sale (to attach the AR No.) — no create / delete
           var scrapAr = _getCurrentPage() === 'scrap-monitor.html' && m === 'PATCH' && /\/rest\/v1\/erp_scrap_sales\?id=eq\.\d+/.test(url);
           // CAPEX: Procurement may PATCH request / item lines (PRF, PO, status); the Asset Manager's approval is also a PATCH. No create / delete.
-          var capexPatch = _getCurrentPage() === 'capex.html' && m === 'PATCH' && /\/rest\/v1\/erp_capex_(requests|lines|settings)\?/.test(url);
+          var capexPatch = _getCurrentPage() === 'capex.html' && ((m === 'PATCH' && /\/rest\/v1\/erp_capex_(requests|lines|settings)\?/.test(url)) || (m === 'POST' && /\/rest\/v1\/erp_capex_approvals(\?|$)/.test(url)));
           if (m !== 'GET' && m !== 'HEAD' && m !== 'OPTIONS' && url.indexOf('/rest/v1/') !== -1 && !SAFE.test(url) && !scrapAr && !capexPatch) {
             console.warn('[ERP Guard] Read-only role blocked ' + m + ' ' + url);
+            _viewOnlyToast(role);
             return Promise.resolve(new Response(JSON.stringify({ error: 'Read-only access' }), { status: 403, headers: { 'Content-Type': 'application/json' } }));
           }
         } catch (e) {}
@@ -80,7 +81,7 @@
       document.addEventListener('DOMContentLoaded', function() {
         var b = document.createElement('div');
         b.className = 'erp-readonly-badge';
-        b.textContent = _getCurrentPage() === 'scrap-monitor.html' ? role.toUpperCase() + ' · AR No. entry only' : (_getCurrentPage() === 'capex.html' ? role.toUpperCase() + ' · PRF / PO entry & approval only' : 'READ-ONLY · ' + role.toUpperCase());
+        b.textContent = (role === 'management' || role === 'dev') ? 'VIEW ONLY · ' + role.toUpperCase() : _getCurrentPage() === 'scrap-monitor.html' ? role.toUpperCase() + ' · AR No. entry only' : (_getCurrentPage() === 'capex.html' ? role.toUpperCase() + ' · PRF / PO entry & approval only' : 'READ-ONLY · ' + role.toUpperCase());
         document.body.appendChild(b);
       });
     } catch (e) {}
@@ -91,6 +92,22 @@
     'admin-users.html',
     'warehouse-kpi.html'
   ];
+
+  // Technical pages: Dev (IT) only. Management / Dev see every business page VIEW-ONLY.
+  var TECH_PAGES = ['admin-users.html', 'admin-supabase.html', 'system-health.html'];
+  var ROLE_HOME_G = { procurement: 'mrr-monitoring.html', finance: 'mrif-monitoring.html', production: 'my-requests.html', management: 'management-dashboard.html', dev: 'admin-users.html', warehouse: 'management-dashboard.html' };
+  function _viewOnlyToast(role) {
+    try {
+      var t = document.getElementById('erpViewOnlyToast');
+      if (!t) {
+        t = document.createElement('div'); t.id = 'erpViewOnlyToast';
+        t.style.cssText = 'position:fixed;left:50%;bottom:60px;transform:translateX(-50%);z-index:100000;background:#1e3a5f;color:#fff;font:600 13px system-ui,sans-serif;padding:10px 18px;border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.25);display:none';
+        (document.body || document.documentElement).appendChild(t);
+      }
+      t.textContent = 'View only — ' + (role ? role.charAt(0).toUpperCase() + role.slice(1) : 'your role') + ' cannot make changes here.';
+      t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(function () { t.style.display = 'none'; }, 3000);
+    } catch (e) {}
+  }
 
   function _redirectToLogin(reason) {
     try {
@@ -123,6 +140,24 @@
     }
 
     var currentPage = _getCurrentPage();
+
+    // Technical pages (User Management, Supabase Admin, System Health): Dev (IT) role only
+    if (TECH_PAGES.indexOf(currentPage) !== -1 && role !== 'dev') {
+      console.warn('[ERP Guard] Technical page blocked for role ' + role);
+      window.location.replace(ROLE_HOME_G[role] || MAIN_LOGIN);
+      return;
+    }
+    // Dev: full access on technical pages, view-only on every business page
+    if (role === 'dev') {
+      if (TECH_PAGES.indexOf(currentPage) === -1) _applyReadOnly('dev');
+      return;
+    }
+    // Management: every business page, view-only (CAPEX approval is the one allowed write, see capexPatch)
+    if (role === 'management') {
+      _applyReadOnly('management');
+      console.log('[ERP Guard] ✓ Management (view only): ' + currentPage);
+      return;
+    }
 
     // ✅ NEW: Check admin-only pages
     if (ADMIN_ONLY_PAGES.indexOf(currentPage) !== -1) {
