@@ -1304,7 +1304,7 @@ async function arSaveCategory(cat, usernames) {
 // Sa bawat napili: ang NAIBIGAY lang ang mananatili sa lumang MRIF; ang
 // balanse ay lilipat sa bagong MRIF (PENDING). Hindi ginagalaw ang stock at SOF.
 // ═══════════════════════════════════════════════════════════
-var _cb = { rows: [], sel: {}, cat: 'ALL', q: '', until: '', phrase: '', stage: 'pick' };
+var _cb = { rows: [], sel: {}, cat: 'ALL', q: '', until: '', phrase: '', stage: 'pick', newDate: '' };
 
 function arCanCloseBalance() {
   try { return arIsAdmin() || String(localStorage.getItem('ivm_userRole') || '').toLowerCase().indexOf('warehouse') !== -1; }
@@ -1312,11 +1312,15 @@ function arCanCloseBalance() {
 }
 
 async function arCbRpc(body) {
+  if (_cb.newDate) body.p_new_date = _cb.newDate;   // opsyonal — petsa ng bagong MRIF (erp-close-balance-mrif-newdate.sql)
   var res = await fetch(erpUrl('rpc/erp_close_balance_mrif'), { method: 'POST', headers: erpHeaders(), body: JSON.stringify(body) });
   var text = await res.text(), data = null;
   try { data = text ? JSON.parse(text) : null; } catch (e) {}
   if (!res.ok) {
     var msg = (data && (data.message || data.error)) || text || ('HTTP ' + res.status);
+    if (body.p_new_date && (res.status === 404 || /could not find the function|PGRST202/i.test(msg))) {
+      throw new Error('Hindi pa na-update ang database para sa "Petsa ng bagong MRIF". Nothing was closed. (Run erp-close-balance-mrif-newdate.sql muna, o alisin ang petsa para gamitin ang dating paraan.)');
+    }
     if (res.status === 404 || /could not find the function|PGRST202/i.test(msg)) {
       throw new Error('Wala pa sa Supabase ang erp_close_balance_mrif. Nothing was closed. (Run erp-close-balance-mrif.sql muna.)');
     }
@@ -1330,9 +1334,32 @@ function arCbToday() {
   return n.getFullYear() + '-' + p(n.getMonth() + 1) + '-' + p(n.getDate());
 }
 
+// ── Petsa ng bagong MRIF ──────────────────────────────────────────
+function arCbYmd(d) { var p = function(x) { return String(x).padStart(2, '0'); }; return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); }
+function arCbFmtYmd(ymd) {
+  var p = String(ymd || '').split('-'); if (p.length !== 3) return String(ymd || '');
+  return new Date(+p[0], +p[1] - 1, +p[2]).toLocaleDateString('en-PH', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' });
+}
+function arCbNext1() { var n = new Date(); return arCbYmd(new Date(n.getFullYear(), n.getMonth() + 1, 1)); }
+function arCbRangeYmd(days) { var n = new Date(); return arCbYmd(new Date(n.getFullYear(), n.getMonth(), n.getDate() + days)); }   // ±45 araw — pareho ng database
+function arCbNewDateNote() {
+  return _cb.newDate
+    ? '<i class="bi bi-calendar-check me-1"></i>Ang bagong MRIF (balanse) ay dated <b>' + erpEsc(arCbFmtYmd(_cb.newDate)) + '</b>. Ang tunay na oras ng pagsara ay itatala pa rin.'
+    : '<span class="text-muted"><i class="bi bi-calendar me-1"></i>Walang itinakdang petsa — ang bagong MRIF ay dated sa mismong oras ng pagsara.</span>';
+}
+function arCbSetNewDate(v) {
+  v = String(v || '');
+  if (v && (v < arCbRangeYmd(-45) || v > arCbRangeYmd(45))) {
+    erpShowToast('Ang petsa ay dapat nasa loob ng 45 araw mula ngayon.', 'danger'); v = '';
+  }
+  _cb.newDate = v;
+  var inp = document.getElementById('cbNewDate'); if (inp) inp.value = v;
+  var note = document.getElementById('cbNewDateNote'); if (note) note.innerHTML = arCbNewDateNote();
+}
+
 async function arOpenCloseBalance() {
   var old = document.getElementById('closeBalModal'); if (old) old.remove();
-  _cb = { rows: [], sel: {}, cat: 'ALL', q: '', until: '', phrase: '', stage: 'pick' };
+  _cb = { rows: [], sel: {}, cat: 'ALL', q: '', until: '', phrase: '', stage: 'pick', newDate: '' };
   var w = document.createElement('div');
   w.innerHTML =
   '<div class="modal fade" id="closeBalModal" tabindex="-1" data-bs-backdrop="static"><div class="modal-dialog modal-xl modal-dialog-scrollable"><div class="modal-content">' +
@@ -1411,14 +1438,19 @@ function arCbRenderPick() {
     '<div class="row g-2 align-items-end mb-2">' +
       '<div class="col-md-4"><input id="cbSearch" class="form-control form-control-sm" placeholder="Search MRIF no., requestor, JO, dept…" value="' + erpEsc(_cb.q) + '" oninput="arCbSearch(this.value)"></div>' +
       '<div class="col-auto"><label class="form-label small mb-0">Ginawa hanggang</label><input type="date" class="form-control form-control-sm" value="' + erpEsc(_cb.until) + '" onchange="arCbUntil(this.value)"></div>' +
+      '<div class="col-auto"><label class="form-label small mb-0">Petsa ng bagong MRIF <span class="text-muted">(blangko = ngayon)</span></label>' +
+        '<div class="input-group input-group-sm"><input id="cbNewDate" type="date" class="form-control form-control-sm" min="' + arCbRangeYmd(-45) + '" max="' + arCbRangeYmd(45) + '" value="' + erpEsc(_cb.newDate) + '" onchange="arCbSetNewDate(this.value)">' +
+        '<button type="button" class="btn btn-outline-warning" title="Unang araw ng susunod na buwan" onclick="arCbSetNewDate(arCbNext1())">' + erpEsc(new Date(arCbNext1() + 'T00:00:00').toLocaleDateString('en-PH', { month: 'short', day: 'numeric' })) + '</button>' +
+        '<button type="button" class="btn btn-outline-secondary" title="Alisin ang petsa" onclick="arCbSetNewDate(\'\')"><i class="bi bi-x-lg"></i></button></div></div>' +
       '<div class="col-auto ms-auto d-flex gap-2"><button class="btn btn-sm btn-outline-primary" onclick="arCbSelectShown(true)">Select all shown</button><button class="btn btn-sm btn-outline-secondary" onclick="arCbSelectShown(false)">Unselect shown</button></div>' +
     '</div>' +
+    '<div class="small mb-2" id="cbNewDateNote">' + arCbNewDateNote() + '</div>' +
     '<div id="cbTable"></div>';
 
   arCbRenderTable();
   foot.innerHTML =
     '<div class="d-flex flex-wrap gap-3 align-items-center">' +
-      '<div class="small text-muted"><i class="bi bi-clock me-1"></i>Itatala ang mismong petsa at oras ng pag-Apply.</div>' +
+      '<div class="small text-muted"><i class="bi bi-clock me-1"></i>Ang pagsara ay itatala sa mismong petsa at oras ng pag-Apply. Ang petsa ng bagong MRIF ay ayon sa itinakda mo (blangko = petsa ng pagsara).</div>' +
       '<div class="small" id="cbSelInfo"></div>' +
       '<div class="ms-auto d-flex gap-2"><button class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>' +
       '<button class="btn btn-warning fw-bold" id="cbReview" onclick="arCbReview()" disabled><i class="bi bi-eye me-1"></i>Review selected</button></div>' +
@@ -1491,7 +1523,8 @@ async function arCbReview() {
     var docs = r.docs || [], locked = docs.filter(function(d) { return d.locked_by; }).length;
     var badge = { CARRIED: '<span class="badge bg-info text-dark">May matitira → bagong MRIF</span>', CANCELLED: '<span class="badge bg-secondary">Walang naibigay → buong lilipat, CANCELLED ang luma</span>', COMPLETED: '<span class="badge bg-success">Kumpleto na</span>' };
     body.innerHTML =
-      '<div class="alert alert-info py-2 small">Isasara ang <b>' + docs.length + '</b> na MRIF · isasara ngayon (<b>' + erpEsc(arCbFmt(r.closed_at)) + '</b>) · ang bagong MRIF (balanse) ay dated sa mismong oras ng pagsara' +
+      '<div class="alert alert-info py-2 small">Isasara ang <b>' + docs.length + '</b> na MRIF · isasara ngayon (<b>' + erpEsc(arCbFmt(r.closed_at)) + '</b>) · ang bagong MRIF (balanse) ay dated ' + (_cb.newDate ? '<b>' + erpEsc(arCbFmtYmd(r.new_docs_dated)) + '</b> (petsang itinakda mo)' : 'sa mismong oras ng pagsara') +
+      ((_cb.newDate && String(r.new_docs_dated) !== _cb.newDate) ? ' · <span class="text-danger fw-bold">HINDI TUMUGMA ang petsa mula sa database (' + erpEsc(r.new_docs_dated) + ') — huwag ituloy.</span>' : '') +
       (locked ? ' · <span class="text-danger"><b>' + locked + '</b> ang may nagpoproseso ngayon</span>' : '') + '. Ang hindi napili ay hindi gagalawin.</div>' +
       ((r.skipped && r.skipped.length) ? '<div class="alert alert-secondary py-2 small">Nilaktawan (hindi na PENDING/PARTIAL): ' + r.skipped.map(erpEsc).join(', ') + '</div>' : '') +
       '<div class="table-responsive"><table class="table table-sm align-middle" style="font-size:.85rem"><thead><tr><th>MRIF</th><th>Status</th><th>Requestor</th><th>Dept</th><th>JO</th><th class="text-center">Lines na lilipat</th><th class="text-end">Qty na lilipat</th><th>Gagawin</th></tr></thead><tbody>' +
@@ -1523,7 +1556,8 @@ async function arCbApply() {
     if (!r || !r.success) throw new Error((r && r.error) || 'Failed');
     document.getElementById('cbBody').innerHTML =
       '<div class="text-center py-4"><i class="bi bi-check-circle-fill text-success" style="font-size:3rem"></i><h5 class="mt-2">Tapos na ang Close Balance</h5>' +
-      '<div class="text-muted">' + r.docs_carried + ' MRIF ang inilipat · ' + r.lines_carried + ' line(s) · ' + r.cancelled_originals + ' na walang naibigay ay na-CANCEL' + (r.already_complete ? ' · ' + r.already_complete + ' ay kumpleto na (na-COMPLETED lang)' : '') + ' · mga bagong MRIF ay PENDING</div><div class="mt-2"><span class="badge bg-dark"><i class="bi bi-clock me-1"></i>Closed: ' + erpEsc(arCbFmt(r.closed_at)) + '</span></div></div>';
+      '<div class="text-muted">' + r.docs_carried + ' MRIF ang inilipat · ' + r.lines_carried + ' line(s) · ' + r.cancelled_originals + ' na walang naibigay ay na-CANCEL' + (r.already_complete ? ' · ' + r.already_complete + ' ay kumpleto na (na-COMPLETED lang)' : '') + ' · mga bagong MRIF ay PENDING</div><div class="mt-2"><span class="badge bg-dark"><i class="bi bi-clock me-1"></i>Closed: ' + erpEsc(arCbFmt(r.closed_at)) + '</span>' +
+      (_cb.newDate ? ' <span class="badge bg-warning text-dark"><i class="bi bi-calendar-check me-1"></i>Bagong MRIF dated: ' + erpEsc(arCbFmtYmd(r.new_docs_dated)) + '</span>' : '') + '</div></div>';
     document.getElementById('cbFooter').innerHTML = '<div class="text-end"><button class="btn btn-primary" data-bs-dismiss="modal">Done</button></div>';
     if (typeof allRequestsLoad === 'function') allRequestsLoad();
   } catch (e) {
@@ -1535,6 +1569,7 @@ async function arCbApply() {
 window.arOpenCloseBalance = arOpenCloseBalance; window.arOpenMonthClose = arOpenCloseBalance;
 window.arCbSetCat = arCbSetCat; window.arCbSearch = arCbSearch; window.arCbUntil = arCbUntil; window.arCbToggle = arCbToggle;
 window.arCbRowClick = arCbRowClick; window.arCbSelectShown = arCbSelectShown; window.arCbReview = arCbReview;
+window.arCbSetNewDate = arCbSetNewDate; window.arCbNext1 = arCbNext1;
 window.arCbCheck = arCbCheck; window.arCbApply = arCbApply; window.arCbRenderPick = arCbRenderPick;
 
 
