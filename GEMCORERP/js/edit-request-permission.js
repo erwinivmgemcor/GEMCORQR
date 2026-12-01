@@ -782,6 +782,17 @@ async function _loadProdEditInventory() {
 // ═══════════════════════════════════════════════════════════
 // SAVE — v2.2: Force sync + trigger fire + rollback
 // ═══════════════════════════════════════════════════════════
+// v2.3: after a DELETE, re-read the ids from the database. A blocked DELETE (RLS) answers HTTP 200
+// with zero rows, so "response ok" does NOT mean the item is gone. Throws if any of them still exist.
+async function _prodVerifyRemoved(ids) {
+  if (!ids || !ids.length) return;
+  var still = await erpFetch('doc_items', 'select=id&id=in.(' + ids.join(',') + ')');
+  if (still && still.length > 0) {
+    throw new Error('The database did not delete ' + still.length + ' removed item(s), so the document was NOT fully updated. '
+      + 'DELETE on doc_items is being blocked (permission/RLS). Tell the admin — nothing else was changed after this step.');
+  }
+}
+
 async function _saveProductionEdit() {
   if (_prodEditState.isSaving) return;
 
@@ -857,6 +868,7 @@ async function _saveProductionEdit() {
         throw new Error('Failed to delete removed items: ' + delRes.status);
       }
 
+      await _prodVerifyRemoved(removedIds);   // v2.3: make sure they are really gone
       console.log('[Production Edit] ✅ Deleted', removedIds.length, 'items');
     }
 
@@ -893,6 +905,14 @@ async function _saveProductionEdit() {
             continue;
           }
 
+          var _updRows = null;
+          try { _updRows = await updRes.json(); } catch (e) {}
+          if (Array.isArray(_updRows) && _updRows.length === 0) {
+            failedCount++;
+            errors.push('Update ' + item.itemCode + ': not saved (blocked by the database)');
+            continue;
+          }
+
           successCount++;
           console.log('[Production Edit] ✅ Updated item:', item.itemCode, 'issued_qty:', item.issuedQty);
         } else {
@@ -923,6 +943,14 @@ async function _saveProductionEdit() {
             continue;
           }
 
+          var _insRows = null;
+          try { _insRows = await insRes.json(); } catch (e) {}
+          if (Array.isArray(_insRows) && _insRows.length === 0) {
+            failedCount++;
+            errors.push('Insert ' + item.itemCode + ': not saved (blocked by the database)');
+            continue;
+          }
+
           successCount++;
           console.log('[Production Edit] ✅ Inserted item:', item.itemCode);
         }
@@ -945,7 +973,13 @@ async function _saveProductionEdit() {
     console.log('[Production Edit] STEP 3: Computing new status...');
 
     var freshItems = await erpFetch('doc_items',
-      'select=issued_qty,requested_qty&doc_no=eq.' + encodeURIComponent(_prodEditState.docNo));
+      'select=id,issued_qty,requested_qty&doc_no=eq.' + encodeURIComponent(_prodEditState.docNo));
+
+    // v2.3: what is really in the database must match the form
+    if ((freshItems || []).length !== validItems.length) {
+      throw new Error('The saved items do not match the form (' + (freshItems || []).length + ' in the database, '
+        + validItems.length + ' on the form). Please reload the page and check the document.');
+    }
 
     var allComplete = (freshItems || []).every(function(it) {
       return Number(it.issued_qty || 0) >= Number(it.requested_qty || 0);
