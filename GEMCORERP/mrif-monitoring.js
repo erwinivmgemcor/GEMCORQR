@@ -115,6 +115,13 @@ async function mrifMonLoad() {
 // na may CANCELLED status at ang reason ng pag-cancel (hover sa Remarks).
 // Source: documents (doc_type=MRIF, status=CANCELLED) + doc_items.
 // ═══════════════════════════════════════════════════════════
+function mrifMonFillFromAudit(info, docNo) {
+  var a = _mrifMon.cancelAudit && _mrifMon.cancelAudit[docNo]; if (!a) return info;
+  if (!info.reason) info.reason = String(a.reason || '').trim();
+  if (!info.by) info.by = String(a.edited_by || '').trim();
+  if (!info.at) info.at = String(a.created_at || a.edited_at || a.updated_at || '').trim();
+  return info;
+}
 function mrifMonCancelInfo(doc) {
   doc = doc || {};
   var out = { reason: '', by: '', at: '' };
@@ -150,6 +157,13 @@ async function mrifMonMergeCancelledInner(rows) {
   }
   if (!docs.length) return rows;
 
+  // reason / who / when of each cancel: erp_cancel_mrif writes them to erp_manual_edits_audit
+  _mrifMon.cancelAudit = {};
+  try {
+    var aud = await erpFetchAll('erp_manual_edits_audit', 'select=*&source=in.(MRIF_CANCEL,MRIF_CANCEL_ISSUED,MRIF_VOID_GAP)&order=id.asc') || [];
+    aud.forEach(function (r) { if (r.item_code) _mrifMon.cancelAudit[r.item_code] = r; });   // latest wins
+  } catch (e) { console.warn('[MRIF Monitoring] cancel audit lookup failed', e); }
+
   var docMap = {};
   docs.forEach(function(d) { docMap[d.doc_no] = d; });
 
@@ -162,7 +176,7 @@ async function mrifMonMergeCancelledInner(rows) {
     it.item_status = 'CANCELLED';
     it.doc_status = 'CANCELLED';
     it.needs_attention = false;
-    it.cancel_info = mrifMonCancelInfo(d);
+    it.cancel_info = mrifMonFillFromAudit(mrifMonCancelInfo(d), d.doc_no);
   });
 
   // 2) idagdag ang wala pa sa view (kunin ang items sa doc_items)
@@ -184,7 +198,7 @@ async function mrifMonMergeCancelledInner(rows) {
 
   var extra = [];
   missing.forEach(function(d) {
-    var info = mrifMonCancelInfo(d);
+    var info = mrifMonFillFromAudit(mrifMonCancelInfo(d), d.doc_no);
     var base = {
       mrif_no: d.doc_no,
       request_date: d.date_prepared || d.created_at || null,
@@ -256,21 +270,15 @@ async function mrifMonCheckGaps() {
 }
 async function mrifMonVoidGaps() {
   var gaps = (_mrifMon.gaps || []).slice(); if (!gaps.length) return;
-  var reason = prompt(gaps.length + ' numero ang gagawing VOID (CANCELLED placeholder).\nDahilan:', 'Number issued but the form was not saved');
+  var reason = prompt(gaps.length + ' numero ang gagawing VOID (CANCELLED placeholder, may audit).\nDahilan:', 'Number issued but the form was not saved');
   if (reason === null) return; reason = String(reason).trim() || 'Number issued but the form was not saved';
-  var user = localStorage.getItem('ivm_userFullname') || localStorage.getItem('ivm_username') || '', done = 0, errs = [];
-  for (var i = 0; i < gaps.length; i++) {
-    var no = 'MRIF' + String(gaps[i]).padStart(7, '0');
-    try {
-      var ex = await erpFetch('documents', 'select=id&doc_no=like.' + encodeURIComponent(no) + '*&limit=1');
-      if (ex && ex.length) { continue; }
-      var now = new Date().toISOString();
-      await erpFetch('documents', '', { method: 'POST', body: { doc_no: no, doc_type: 'MRIF', status: 'CANCELLED', is_bal: false, requestor: 'SYSTEM', department: '-', item_count: 0,
-        remarks: 'VOID: ' + reason + ' (marked by ' + user + ' on ' + now.slice(0, 10) + ')', date_prepared: now.slice(0, 10), created_at: now, updated_at: now } });
-      done++;
-    } catch (e) { errs.push(no + ': ' + (e && e.message || e)); }
-  }
-  alert('VOID na: ' + done + ' / ' + gaps.length + (errs.length ? '\n\nMay error:\n' + errs.slice(0, 5).join('\n') : ''));
+  var user = localStorage.getItem('ivm_userFullname') || localStorage.getItem('ivm_username') || '';
+  try {
+    var res = await fetch(erpUrl('rpc/erp_void_missing_mrif'), { method: 'POST', headers: erpHeaders(), body: JSON.stringify({ p_numbers: gaps, p_reason: reason, p_user: user }) });
+    var out = await res.json().catch(function () { return null; });
+    if (!res.ok || !out || !out.success) throw new Error((out && (out.error || out.message)) || ('Error ' + res.status + ' — pinatakbo mo na ba ang mrif-atomic-create.sql?'));
+    alert('VOID na: ' + (out.voided || []).length + ' / ' + gaps.length + ((out.skipped || []).length ? '\n\nHindi isinama:\n' + out.skipped.join('\n') : ''));
+  } catch (e) { alert('Failed: ' + (e && e.message || e)); return; }
   if (typeof mrifMonLoad === 'function') mrifMonLoad(true);
 }
 
