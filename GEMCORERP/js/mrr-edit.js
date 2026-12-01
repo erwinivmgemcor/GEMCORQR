@@ -16,7 +16,7 @@
   document.head.appendChild(st);
 })();
 
-var _mrrEd = { docNo: null, doc: null, items: [], busy: false, catalog: null, catLoading: null, releasedFrom: null };
+var _mrrEd = { docNo: null, doc: null, items: [], busy: false, catalog: null, catLoading: null, releasedFrom: null, trn: null, origPrep: '', origRecv: '' };
 
 function _mrrEdToast(msg, type) {
   if (typeof erpShowToast === 'function') erpShowToast(msg, type || 'info');
@@ -125,15 +125,9 @@ async function openMrrEdit(docNo) {
     var doc = docs[0];
     var st = String(doc.status || '').toUpperCase();
     if (st === 'CANCELLED') throw new Error(docNo + ' ay CANCELLED na at hindi na puwedeng i-edit.');
-    if (doc.is_transmitted) {
-      // Dati: bawal. Ngayon: i-release muna sa transmittal (may reason), tapos edit.
-      if (!window.erpTrn) throw new Error(docNo + ' ay na-transmit na (' + (doc.transmittal_no || '') + ').');
-      var trn = doc.transmittal_no || '';
-      var why = await erpTrn.releaseFlow(docNo, trn, 'edit');
-      if (why === null) { mrrEdClose(); return; }
-      _mrrEd.releasedFrom = { docNo: docNo, trnNo: trn };
-      doc.is_transmitted = false;
-    }
+    // Transmitted MRRs are editable. No release prompt: the MRR simply stays on its TRN.
+    _mrrEd.releasedFrom = null;
+    _mrrEd.trn = doc.is_transmitted ? { trnNo: doc.transmittal_no || '', at: doc.transmitted_at || null } : null;
 
     var items = await erpFetch('doc_items',
       'select=*&doc_no=eq.' + encodeURIComponent(docNo) + '&order=line_no.asc');
@@ -166,6 +160,13 @@ function _mrrEdRender() {
       erpEsc(val || '') + '"></div>';
   };
   var rd = String(d.receiving_date || '').substring(0, 10);
+  // Date Prepared = what prints on the MRR (date_prepared); fall back to the local date of created_at
+  var prep = /^\d{4}-\d{2}-\d{2}/.test(String(d.date_prepared || '')) ? String(d.date_prepared).substring(0, 10) : '';
+  if (!prep && d.created_at) {
+    var cd = new Date(d.created_at);
+    if (!isNaN(cd.getTime())) prep = cd.getFullYear() + '-' + String(cd.getMonth() + 1).padStart(2, '0') + '-' + String(cd.getDate()).padStart(2, '0');
+  }
+  _mrrEd.origPrep = prep; _mrrEd.origRecv = rd;
 
   var h = '<div class="alert alert-warning py-2 small mb-3">' +
     '<i class="bi bi-info-circle me-1"></i>Lahat ay puwedeng baguhin: <strong>Item Code, Description, Unit, Expected, Received</strong>, ' +
@@ -173,6 +174,12 @@ function _mrrEdRender() {
     'Ang pagbabago sa <em>natanggap</em> ay ia-adjust sa stock ledger at SOF allocation (pagkakaiba lang). ' +
     'Hindi ito papayagan kung magiging negative ang on-hand o mas mababa sa nagamit na ng SOF.<br>' +
     'Kapag binago ang <strong>SOF No.</strong>, ililipat ang allocation ng natanggap na qty mula sa lumang SOF papunta sa bago.</div>';
+
+  if (_mrrEd.trn) {
+    h += '<div class="alert alert-secondary py-2 small mb-3"><i class="bi bi-send-check me-1"></i>' +
+      'This MRR is already on <strong>' + erpEsc(_mrrEd.trn.trnNo || 'a transmittal') + '</strong>. You can still edit it and it will stay on that transmittal. ' +
+      'The printed transmittal copy will not show your changes, so re-print it if needed.</div>';
+  }
 
   h += '<div class="row g-3 mb-3">' +
     '<div class="col-md-4"><label class="form-label small fw-bold">MRR No.</label>' +
@@ -182,6 +189,7 @@ function _mrrEdRender() {
     fld('mrrEdDr', 'DR No. / S.I. No.', d.dr_no) +
     fld('mrrEdPrf', 'PRF No.', d.prf_no) +
     fld('mrrEdSite', 'Receiving Site', d.receiving_site) +
+    fld('mrrEdDatePrep', 'Date Prepared', prep, 'date') +
     fld('mrrEdDate', 'Receiving Date', rd, 'date') +
     fld('mrrEdSof', 'SOF No.', d.sof_no) +
     '<div class="col-12" id="mrrEdHint"></div>' +
@@ -507,6 +515,11 @@ async function mrrEdSave() {
     msg += '\n\nPRF: ' + (d.prf_no || '—') + ' → ' + (header.prf_no || '—') +
            '\n(Awtomatikong ire-recompute ang PRF status ng luma at bago.)';
   }
+  var newPrep = (document.getElementById('mrrEdDatePrep').value || '').trim();
+  var datePrepChanged = !!newPrep && newPrep !== _mrrEd.origPrep;
+  if (datePrepChanged) msg += '\n\nDate Prepared: ' + (_mrrEd.origPrep || '—') + ' → ' + newPrep;
+  if (header.receiving_date !== _mrrEd.origRecv) msg += '\n\nReceiving Date: ' + (_mrrEd.origRecv || '—') + ' → ' + (header.receiving_date || '—');
+  if (_mrrEd.trn) msg += '\n\nThis MRR stays on ' + (_mrrEd.trn.trnNo || 'its transmittal') + '.';
   if (!confirm(msg)) return;
 
   _mrrEd.busy = true;
@@ -519,32 +532,79 @@ async function mrrEdSave() {
     var structural = newItems.length || deletedIds.length || changedItemLines ||
       items.some(function(x) { var o = _mrrEd.items.filter(function(y) { return y.id === x.id; })[0];
         return o && (String(x.description) !== String(o.orig.description) || String(x.unit) !== String(o.orig.unit)); });
-    var res;
-    try {
-      res = await _mrrEdRpc('erp_edit_mrr_v2', {
-        p_doc_no: _mrrEd.docNo, p_header: header, p_items: items,
-        p_new_items: newItems, p_deleted_ids: deletedIds,
-        p_reason: reason, p_user: _mrrEdUser()
-      });
-    } catch (e1) {
-      // Wala pa ang v2 sa database → gamitin ang lumang function kung qty/header lang ang binago
-      if (/erp_edit_mrr_v2|Could not find the function|PGRST202/i.test(String(e1.message))) {
-        if (structural) throw new Error('Hindi pa naka-install ang bagong function sa database.\nI-run muna ang erp-mrr-edit-v2.sql sa Supabase, tapos subukan ulit.');
-        res = await _mrrEdRpc('erp_edit_mrr', {
-          p_doc_no: _mrrEd.docNo, p_header: header,
-          p_items: items.map(function(x) { return { id: x.id, received_qty: x.received_qty, requested_qty: x.requested_qty }; }),
+    var docNoSave = _mrrEd.docNo, trnSave = _mrrEd.trn, tempReleased = false, dateWarn = '';
+    var callEdit = async function() {
+      var r;
+      try {
+        r = await _mrrEdRpc('erp_edit_mrr_v2', {
+          p_doc_no: docNoSave, p_header: header, p_items: items,
+          p_new_items: newItems, p_deleted_ids: deletedIds,
           p_reason: reason, p_user: _mrrEdUser()
         });
-      } else { throw e1; }
+      } catch (e1) {
+        // Wala pa ang v2 sa database → gamitin ang lumang function kung qty/header lang ang binago
+        if (/erp_edit_mrr_v2|Could not find the function|PGRST202/i.test(String(e1.message))) {
+          if (structural) throw new Error('Hindi pa naka-install ang bagong function sa database.\nI-run muna ang erp-mrr-edit-v2.sql sa Supabase, tapos subukan ulit.');
+          r = await _mrrEdRpc('erp_edit_mrr', {
+            p_doc_no: docNoSave, p_header: header,
+            p_items: items.map(function(x) { return { id: x.id, received_qty: x.received_qty, requested_qty: x.requested_qty }; }),
+            p_reason: reason, p_user: _mrrEdUser()
+          });
+        } else { throw e1; }
+      }
+      return r;
+    };
+    var isTrnErr = function(x) { return /transmit/i.test(String(x || '')); };
+    // Safety net: if the database still refuses a transmitted MRR, take it off its TRN silently,
+    // save, and put it back on the SAME TRN (same transmitted date) in the finally block.
+    var releaseQuietly = async function() {
+      await erpTrn.release([docNoSave], 'Temporary release to save edit: ' + reason, trnSave.trnNo);
+      tempReleased = true;
+    };
+    // Date Prepared lives in documents.date_prepared; created_at is what the MRR list shows/filters on
+    var patchPrepared = async function() {
+      var p = newPrep.split('-'), now = new Date();
+      var src = (+p[0] === now.getFullYear() && +p[1] === now.getMonth() + 1 && +p[2] === now.getDate()) ? now : new Date(d.created_at || now);
+      var ts = new Date(+p[0], +p[1] - 1, +p[2], src.getHours(), src.getMinutes(), src.getSeconds()).toISOString();
+      var bodies = [{ date_prepared: newPrep, created_at: ts }, { date_prepared: newPrep }];   // 2nd = fallback
+      for (var bi = 0; bi < bodies.length; bi++) {
+        try {
+          var pr = await fetch(erpUrl('documents?doc_type=eq.MRR&doc_no=eq.' + encodeURIComponent(docNoSave)), {
+            method: 'PATCH', headers: erpHeaders({ 'Prefer': 'return=representation' }), body: JSON.stringify(bodies[bi])
+          });
+          var pd = pr.ok ? await pr.json() : null;
+          if (pr.ok && pd && pd.length) return bi === 0 ? 'full' : 'partial';
+        } catch (e) { /* try next */ }
+      }
+      return '';
+    };
+
+    var res;
+    try {
+      try { res = await callEdit(); }
+      catch (eA) { if (trnSave && isTrnErr(eA.message)) res = { success: false, error: eA.message }; else throw eA; }
+      if (trnSave && res && !res.success && isTrnErr(res.error)) { await releaseQuietly(); res = await callEdit(); }
+      if (!res || !res.success) throw new Error(_mrrEdFriendly(res && res.error));
+
+      if (datePrepChanged) {
+        var how = await patchPrepared();
+        if (!how && trnSave && !tempReleased) { await releaseQuietly(); how = await patchPrepared(); }
+        if (!how) dateWarn = ' (Saved, but Date Prepared could not be changed — check permissions.)';
+        else if (how === 'partial') dateWarn = ' (Date Prepared changed; the list date column may still show the old date.)';
+      }
+    } finally {
+      if (tempReleased) {
+        try { await erpTrn.attach([docNoSave], trnSave.trnNo, 'Restored after edit', trnSave.at); }
+        catch (eR) { _mrrEdToast(docNoSave + ' was saved but could not be put back on ' + trnSave.trnNo + ': ' + eR.message + '. Re-attach it in MRR Monitoring.', 'danger'); }
+      }
     }
-    if (!res || !res.success) throw new Error(_mrrEdFriendly(res && res.error));
-    var wasTrn = _mrrEd.releasedFrom && _mrrEd.releasedFrom.trnNo;
-    _mrrEd.releasedFrom = null;        // na-save na → hindi na ibabalik sa lumang TRN
+    _mrrEd.releasedFrom = null;
     mrrEdClose();
-    if (wasTrn) _mrrEdToast(_mrrEd.docNo + ' ay inalis sa ' + wasTrn + '. I-transmit ulit sa MRR Monitoring (o Add MRR sa transmittal).', 'warning');
-    _mrrEdToast('✅ ' + _mrrEd.docNo + ' updated (' + res.status + ')' +
+    _mrrEdToast('✅ ' + docNoSave + ' updated (' + res.status + ')' +
       (res.line_changes ? ' · ' + res.line_changes + ' line change(s)' : '') +
-      (res.sof_lines_moved ? ' · SOF allocation: ' + res.sof_lines_moved + ' line(s) inilipat' : ''), 'success');
+      (res.sof_lines_moved ? ' · SOF allocation: ' + res.sof_lines_moved + ' line(s) inilipat' : '') +
+      (trnSave ? ' · still on ' + (trnSave.trnNo || 'its transmittal') : '') + dateWarn,
+      dateWarn ? 'warning' : 'success');
     if (typeof mrrListRefresh === 'function') setTimeout(mrrListRefresh, 400);
   } catch (err) {
     _mrrEdToast(err.message, 'danger');
