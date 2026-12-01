@@ -47,12 +47,12 @@ async function pcLoad(silent) {
     await pcLoadSofAmounts();
     pcRender();
     var up = document.getElementById('pcUpdated');
-    if (up) up.textContent = 'Updated ' + new Date().toLocaleTimeString('en-PH', { timeZone: 'Asia/Manila' }) + ' • auto-refresh 60s';
+    if (up) up.textContent = 'Updated ' + new Date().toLocaleTimeString('en-PH', { timeZone: 'Asia/Manila' }) + ' • auto-refresh every 3 min';
   } catch (err) {
     console.error('[ProjectCosting]', err);
     var msg = String(err && err.message || err);
     var hint = /v_project_costing|404|PGRST205|relation/i.test(msg)
-      ? 'Hindi pa na-run ang PROJECT_COSTING.sql sa Supabase.' : msg;
+      ? 'PROJECT_COSTING.sql has not been run in Supabase yet.' : msg;
     document.getElementById('pcBody').innerHTML =
       '<tr><td colspan="10" class="erp-empty text-danger">' + erpEsc(hint) + '</td></tr>';
     if (!silent && typeof erpShowToast === 'function') erpShowToast('Failed to load: ' + hint, 'danger');
@@ -122,9 +122,9 @@ function pcRender() {
   var sofEl = document.getElementById('pcKpiSof'), sofSub = document.getElementById('pcKpiSofSub');
   if (sofEl) sofEl.textContent = _pc.sofMissing ? '—' : erpPeso(sofTotal);
   if (sofSub) sofSub.textContent = _pc.sofMissing
-    ? 'Wala pang SOF Amount sa database'
-    : withSof + ' SOF' + (withSof === 1 ? '' : 's') + ' na may amount • Cost ' +
-      (sofTotal > 0 ? (costVsSof / sofTotal * 100).toFixed(1) + '% ng SOF' : '—');
+    ? 'No SOF Amount in the database yet'
+    : withSof + ' SOF' + (withSof === 1 ? '' : 's') + ' with an amount • Cost ' +
+      (sofTotal > 0 ? (costVsSof / sofTotal * 100).toFixed(1) + '% of SOF Amount' : '—');
   document.getElementById('pcKpiNet').textContent = erpPeso(sum('net_cost'));
   document.getElementById('pcKpiIssued').textContent = erpPeso(sum('issued_cost'));
   document.getElementById('pcKpiReturned').textContent = erpPeso(sum('returned_cost'));
@@ -133,7 +133,7 @@ function pcRender() {
   var body = document.getElementById('pcBody');
   if (!rows.length) {
     body.innerHTML = '<tr><td colspan="10" class="erp-empty">' +
-      (all.length ? 'Walang tugma sa search.' : 'Wala pang MRIF na may JO# o SOF#.') + '</td></tr>';
+      (all.length ? 'No projects match your search.' : 'No MRIF with a JO# or SOF# yet.') + '</td></tr>';
     return;
   }
   body.innerHTML = rows.map(function (r) {
@@ -157,6 +157,69 @@ function pcClear() {
   pcRender();
 }
 
+// Clear cost breakdown for the detail window:
+//   Issued (MRIF)  −  Returned (MRS)  =  Project Cost, then how much of the SOF Amount is used.
+function pcStat(label, value, sub, extra) {
+  return '<div class="border rounded p-2 flex-fill ' + (extra || '') + '" style="min-width:170px">' +
+    '<div class="small text-muted">' + label + '</div>' +
+    '<div class="fw-bold fs-5">' + value + '</div>' +
+    (sub ? '<div class="small text-muted">' + sub + '</div>' : '') + '</div>';
+}
+function pcPlural(n, one, many) { return erpNum(n) + ' ' + (pcNum(n) === 1 ? one : many); }
+
+function pcSummaryHtml(proj) {
+  var issued = pcNum(proj.issued_cost), returned = pcNum(proj.returned_cost), net = pcNum(proj.net_cost);
+
+  var html = '<div class="small fw-semibold text-uppercase text-muted mb-1">Cost breakdown</div>' +
+    '<div class="d-flex flex-wrap align-items-center gap-2 mb-2">' +
+      pcStat('Issued (MRIF)', erpPeso(issued), pcPlural(proj.mrif_count, 'MRIF document', 'MRIF documents') + ' — materials released to this project') +
+      '<div class="fs-3 text-muted px-1">−</div>' +
+      pcStat('Returned (MRS)', erpPeso(returned), pcPlural(proj.mrs_count, 'MRS document', 'MRS documents') + ' — unused materials sent back to the warehouse') +
+      '<div class="fs-3 text-muted px-1">=</div>' +
+      pcStat('Project Cost (net)', erpPeso(net), 'The material cost this project actually consumed', 'border-success bg-success bg-opacity-10') +
+    '</div>';
+
+  if (returned === 0) {
+    html += '<div class="small text-muted mb-3"><i class="bi bi-info-circle me-1"></i>No returns (MRS) recorded for this project, so Project Cost equals Issued. ' +
+            'It goes down automatically when an MRS is posted.</div>';
+  } else {
+    html += '<div class="mb-3"></div>';
+  }
+
+  // ---- SOF budget ----
+  var sofKey = pcSofKey(proj.sof_no), sofAmt = pcSofAmount(proj);
+  html += '<div class="small fw-semibold text-uppercase text-muted mb-1">SOF budget' + (sofKey ? ' — SOF ' + erpEsc(sofKey) : '') + '</div>';
+  if (_pc.sofMissing) {
+    html += '<div class="border rounded p-2 text-muted small">SOF Amount data is not available yet.</div>';
+  } else if (!sofKey) {
+    html += '<div class="border rounded p-2 text-muted small">This project has no SOF No., so there is no SOF Amount to compare against.</div>';
+  } else if (sofAmt === null || !(sofAmt > 0)) {
+    html += '<div class="border rounded p-2 text-muted small">No SOF Amount recorded for SOF ' + erpEsc(sofKey) + ' in the SOF Monitoring sheet.</div>';
+  } else {
+    // other JOs under the same SOF also spend from this SOF Amount
+    var sameSof = _pc.rows.filter(function (r) { return pcSofKey(r.sof_no) === sofKey; });
+    var sofCost = sameSof.reduce(function (sm, r) { return sm + pcNum(r.net_cost); }, 0);
+    var others = sameSof.filter(function (r) { return r.project_key !== proj.project_key; });
+    var otherCost = sofCost - net;
+    var pct = sofCost / sofAmt * 100, left = sofAmt - sofCost;
+    var barCls = pct > 100 ? 'bg-danger' : (pct >= 90 ? 'bg-warning' : 'bg-success');
+    html += '<div class="d-flex flex-wrap gap-2 mb-2">' +
+      pcStat('SOF Amount', erpPeso(sofAmt), 'Amount on the SOF Monitoring sheet') +
+      pcStat('Used', erpPeso(sofCost), others.length ? 'Project Cost of all ' + (others.length + 1) + ' JOs on this SOF' : 'Project Cost of this JO') +
+      pcStat(left < 0 ? 'Over SOF Amount' : 'Remaining', erpPeso(Math.abs(left)), 'SOF Amount − Used', left < 0 ? 'border-danger text-danger' : '') +
+      pcStat('% Used', pct.toFixed(1) + '%', pct > 100 ? 'Over the SOF Amount' : (pct >= 90 ? 'Almost fully used' : 'Within the SOF Amount')) +
+    '</div>' +
+    '<div class="progress mb-1" style="height:10px" title="' + pct.toFixed(1) + '% of SOF Amount used">' +
+      '<div class="progress-bar ' + barCls + '" style="width:' + Math.min(100, Math.max(0, pct)).toFixed(1) + '%"></div></div>';
+    if (others.length) {
+      html += '<div class="small text-muted"><i class="bi bi-info-circle me-1"></i>This JO: <b>' + erpPeso(net) + '</b> + ' +
+        pcPlural(others.length, 'other JO', 'other JOs') + ' on SOF ' + erpEsc(sofKey) + ' (' +
+        others.map(function (r) { return erpEsc(r.jo_no || '—'); }).join(', ') + '): <b>' + erpPeso(otherCost) + '</b></div>';
+    }
+  }
+  return html + '<div class="mb-3"></div>';
+}
+
 async function pcOpen(encKey) {
   var key = decodeURIComponent(encKey);
   var proj = _pc.rows.filter(function (r) { return r.project_key === key; })[0] || {};
@@ -164,22 +227,8 @@ async function pcOpen(encKey) {
     (proj.jo_no ? 'JO ' + proj.jo_no : '') + (proj.jo_no && proj.sof_no ? ' • ' : '') + (proj.sof_no ? 'SOF ' + proj.sof_no : '');
   document.getElementById('pcModalSub').textContent =
     [proj.project_name, proj.client_name].filter(Boolean).join(' — ');
-  var sofAmt = pcSofAmount(proj);
-  // kung may ibang JO sa parehong SOF, isinasama ang gastos nila para tama ang % ng SOF
-  var sofCost = _pc.rows.reduce(function (sm, r) { return sm + (pcSofKey(r.sof_no) && pcSofKey(r.sof_no) === pcSofKey(proj.sof_no) ? pcNum(r.net_cost) : 0); }, 0);
-  var sofPct = (sofAmt && sofAmt > 0) ? (sofCost / sofAmt * 100).toFixed(1) + '% ng SOF nagastos' : '';
-  document.getElementById('pcModalTotals').innerHTML = [
-    ['SOF Amount', pcMoney(sofAmt), sofPct],
-    ['Project Cost', erpPeso(proj.net_cost)],
-    ['Issued', erpPeso(proj.issued_cost)],
-    ['Returned', erpPeso(proj.returned_cost)],
-    ['MRIF / MRS', erpNum(proj.mrif_count) + ' / ' + erpNum(proj.mrs_count)]
-  ].map(function (t) {
-    return '<div class="col-6 col-md"><div class="border rounded p-2"><div class="small text-muted">' + t[0] +
-      '</div><div class="fw-bold fs-5">' + t[1] + '</div>' +
-      (t[2] ? '<div class="small text-muted">' + t[2] + '</div>' : '') + '</div></div>';
-  }).join('');
-  document.getElementById('pcItemsBody').innerHTML = '<tr><td colspan="8" class="erp-empty">Loading...</td></tr>';
+  document.getElementById('pcModalTotals').innerHTML = pcSummaryHtml(proj);
+  document.getElementById('pcItemsBody').innerHTML = '<tr><td colspan="9" class="erp-empty">Loading...</td></tr>';
   document.getElementById('pcDocsBody').innerHTML = '';
   var modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('pcModal'));
   modal.show();
@@ -191,6 +240,7 @@ async function pcOpen(encKey) {
       erpFetchAll('v_project_cost_moves', 'select=doc_no,doc_type,transaction_date,net_cost&project_key=eq.' + k)
     ]);
     var items = res[0] || [], moves = res[1] || [];
+    var projCost = pcNum(proj.net_cost);
     document.getElementById('pcItemsBody').innerHTML = items.length ? items.map(function (i) {
       return '<tr><td><strong>' + erpEsc(i.item_code) + '</strong></td><td>' + erpEsc(i.description || '') +
         '</td><td>' + erpEsc(i.unit || '') + '</td>' +
@@ -198,8 +248,9 @@ async function pcOpen(encKey) {
         '<td class="text-end">' + pcQty(i.returned_qty) + '</td>' +
         '<td class="text-end">' + pcQty(i.net_qty) + '</td>' +
         '<td class="text-end">' + erpPeso(i.avg_unit_cost) + '</td>' +
-        '<td class="text-end"><strong>' + erpPeso(i.net_cost) + '</strong></td></tr>';
-    }).join('') : '<tr><td colspan="8" class="erp-empty">Walang items.</td></tr>';
+        '<td class="text-end"><strong>' + erpPeso(i.net_cost) + '</strong></td>' +
+        '<td class="text-end text-muted">' + (projCost ? (pcNum(i.net_cost) / projCost * 100).toFixed(1) + '%' : '—') + '</td></tr>';
+    }).join('') : '<tr><td colspan="9" class="erp-empty">No items.</td></tr>';
 
     var docs = {};
     moves.forEach(function (m) {
@@ -209,13 +260,20 @@ async function pcOpen(encKey) {
     });
     var list = Object.keys(docs).map(function (k2) { return docs[k2]; })
       .sort(function (a, b) { return new Date(b.date) - new Date(a.date); });
-    document.getElementById('pcDocsBody').innerHTML = list.map(function (d) {
-      return '<tr><td>' + erpEsc(d.doc_no) + '</td><td>' + erpEsc(d.type) + '</td><td>' + pcDate(d.date) +
-        '</td><td class="text-end">' + erpPeso(d.cost) + '</td></tr>';
+    var docTotal = 0;
+    var docRows = list.map(function (d) {
+      var isMrs = /MRS/i.test(String(d.type || ''));
+      var amt = isMrs ? -Math.abs(d.cost) : d.cost;          // returns always reduce the project cost
+      docTotal += amt;
+      return '<tr><td>' + erpEsc(d.doc_no) + '</td><td>' + erpEsc(d.type) + '</td><td>' + pcDate(d.date) + '</td>' +
+        '<td>' + (isMrs ? '<span class="badge bg-secondary">Returned to warehouse</span>' : '<span class="badge bg-warning text-dark">Issued to project</span>') + '</td>' +
+        '<td class="text-end' + (amt < 0 ? ' text-danger' : '') + '">' + (amt < 0 ? '−' + erpPeso(Math.abs(amt)) : erpPeso(amt)) + '</td></tr>';
     }).join('');
+    document.getElementById('pcDocsBody').innerHTML = docRows +
+      (list.length ? '<tr class="fw-bold"><td colspan="4" class="text-end">Total (= Project Cost)</td><td class="text-end">' + erpPeso(docTotal) + '</td></tr>' : '');
   } catch (err) {
     console.error('[ProjectCosting detail]', err);
     document.getElementById('pcItemsBody').innerHTML =
-      '<tr><td colspan="8" class="erp-empty text-danger">' + erpEsc(String(err.message || err)) + '</td></tr>';
+      '<tr><td colspan="9" class="erp-empty text-danger">' + erpEsc(String(err.message || err)) + '</td></tr>';
   }
 }
