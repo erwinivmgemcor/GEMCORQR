@@ -18,6 +18,15 @@ function xdVal(it) { var v = Number(it.on_hand_cost); return isNaN(v) || it.on_h
 function xdMov(it) { var m = String(it.inventory_movement || '').toUpperCase();
   return m.indexOf('FAST') > -1 || m.indexOf('MODERATE') > -1 ? 'mv' : m.indexOf('SLOW') > -1 ? 'sl' : m.indexOf('NO MOVE') > -1 ? 'nm' : 'un'; }
 function xdEsc(s) { return erpEsc(s); }
+// Petsa ng transaction sa LOCAL time (PH). Iwas sa slice(0,7) ng UTC string na naglalagay ng
+// transaction na Dec 1 (bago mag-8AM) sa November. Date-only 'YYYY-MM-DD' = local din.
+function xdLocalDate(v) {
+  if (!v) return null;
+  var s = String(v), m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
+  var d = new Date(s); return isNaN(d.getTime()) ? null : d;
+}
+function xdDayKey(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 
 // ── Period selector: "All Time" actually meant last 30 days; make it honest, add current month ──
 document.addEventListener('DOMContentLoaded', function() {
@@ -31,13 +40,20 @@ document.addEventListener('DOMContentLoaded', function() {
 
 async function xdLoadLedger(force) {
   if (!force && _xd.ledger && Date.now() - _xd.ledgerAt < 15 * 60 * 1000) return _xd.ledger;
-  var from = new Date(); from.setMonth(from.getMonth() - 11); from.setDate(1);
+  var from = new Date(); from.setDate(1); from.setMonth(from.getMonth() - 11);
   var iso = from.getFullYear() + '-' + String(from.getMonth() + 1).padStart(2, '0') + '-01T00:00:00';
   try {
     _xd.ledger = await erpFetchAll('erp_stock_ledger', 'select=item_code,qty_in,qty_out,transaction_type,reference_doc,transaction_date&transaction_date=gte.' + iso + '&order=transaction_date.asc,item_code.asc');
     _xd.ledgerAt = Date.now();
   } catch (e) { console.warn('[xd] ledger', e.message); _xd.ledger = null; }
   return _xd.ledger;
+}
+
+function xdFlowTitle() {
+  var m = (_mdash.filters && _mdash.filters.month) || 'all';
+  if (m === 'all') return { t: 'Received vs issued, by month', s: 'Peso value of MRR in and MRIF out, last 12 months' };
+  var R = xdPeriodRange();
+  return { t: 'Received vs issued, by day · ' + R.label, s: 'Peso value of MRR in and MRIF out. Only ' + R.label + ' transactions are shown' };
 }
 
 function mdashExecRender() {
@@ -98,7 +114,7 @@ function mdashExecRender() {
 
     '<div class="xd-grid"><div class="xd-card"><p class="xd-h">Value by category</p><p class="xd-s">Click a category to filter the whole dashboard</p><div class="xd-cat"><div class="xd-cv"><canvas id="xdCat"></canvas></div><div class="xd-rank">' +
     topC.map(function(c, i) { return '<div class="xd-row" style="--c:' + XD_COLORS[i] + ';--w:' + Math.max(2, c.v / maxC * 100) + '%" ' + (c.other ? '' : 'data-cat="' + xdEsc(c.k) + '"') + '><span>' + xdEsc(c.k) + (c.n ? ' · ' + c.n + ' items' : '') + '</span><em>' + xdP(c.v) + ' · ' + xdPct(c.v, total).toFixed(0) + '%</em><u></u></div>'; }).join('') + '</div></div></div>' +
-    '<div class="xd-card"><p class="xd-h">Received vs issued, by month</p><p class="xd-s">Peso value of MRR in and MRIF out, last 12 months</p><div class="xd-ch"><canvas id="xdFlow"></canvas></div><div class="xd-note" id="xdFlowNote">Loading ledger…</div></div></div>' +
+    '<div class="xd-card"><p class="xd-h" id="xdFlowT">' + xdFlowTitle().t + '</p><p class="xd-s" id="xdFlowS">' + xdFlowTitle().s + '</p><div class="xd-ch"><canvas id="xdFlow"></canvas></div><div class="xd-note" id="xdFlowNote">Loading ledger…</div></div></div>' +
 
     '<div class="xd-grid"><div class="xd-card"><p class="xd-h" id="xdPiT">Issued to production</p><p class="xd-s" id="xdPiS">Loading ledger…</p><div id="xdPiL"></div></div>' +
     '<div class="xd-card"><p class="xd-h" id="xdPrT">Received</p><p class="xd-s" id="xdPrS">Loading ledger…</p><div id="xdPrL"></div></div></div>' +
@@ -155,7 +171,7 @@ function xdRenderPeriod(ledger) {
   var iss = {}, rec = {};
   ledger.forEach(function(t) {
     var it = meta[t.item_code]; if (!it || !t.transaction_date) return;
-    var d = new Date(t.transaction_date); if (d < R.from || d >= R.to) return;
+    var d = xdLocalDate(t.transaction_date); if (!d || d < R.from || d >= R.to) return;
     var tag = (String(t.transaction_type || '') + ' ' + String(t.reference_doc || '')).toUpperCase(), uc = Number(it.unit_cost || 0);
     if (tag.indexOf('MRIF') > -1) { var q = Number(t.qty_out || 0) - Number(t.qty_in || 0); (iss[t.item_code] = iss[t.item_code] || { q: 0, v: 0 }); iss[t.item_code].q += q; iss[t.item_code].v += q * uc; }
     else if (tag.indexOf('MRR') > -1) { var q2 = Number(t.qty_in || 0) - Number(t.qty_out || 0); (rec[t.item_code] = rec[t.item_code] || { q: 0, v: 0 }); rec[t.item_code].q += q2; rec[t.item_code].v += q2 * uc; }
@@ -175,26 +191,42 @@ function xdRenderPeriod(ledger) {
 
 function xdRenderFlow(ledger) {
   var note = document.getElementById('xdFlowNote'), cv = document.getElementById('xdFlow'); if (!cv) return;
+  var ft = xdFlowTitle(), tEl = document.getElementById('xdFlowT'), sEl = document.getElementById('xdFlowS');
+  if (tEl) tEl.textContent = ft.t; if (sEl) sEl.textContent = ft.s;
   if (!ledger) { if (note) note.textContent = 'Could not load the stock ledger.'; return; }
   var cost = {}; (_mdash.allItems || []).forEach(function(it) { cost[it.item_code] = Number(it.unit_cost || 0); });
-  var now = new Date(), keys = [], lab = [], rec = {}, iss = {};
-  for (var i = 11; i >= 0; i--) { var d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    var k = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); keys.push(k); rec[k] = 0; iss[k] = 0;
-    lab.push(d.toLocaleString('en', { month: 'short' }) + (d.getMonth() === 0 || i === 11 ? ' ' + String(d.getFullYear()).slice(2) : '')); }
+  var selM = (_mdash.filters && _mdash.filters.month) || 'all';
+  var now = new Date(), keys = [], lab = [], tip = [], rec = {}, iss = {}, daily = selM !== 'all';
+
+  if (daily) {
+    // Month na pinili: ARAW-ARAW na bar, TANGING araw ng buwan na iyon (hanggang ngayon kung current month)
+    var p = selM.split('-'), y = +p[0], mo = +p[1] - 1, last = new Date(y, mo + 1, 0).getDate();
+    var isCur = y === now.getFullYear() && mo === now.getMonth(), upTo = isCur ? now.getDate() : last;
+    var mon = new Date(y, mo, 1).toLocaleString('en', { month: 'short' });
+    for (var dd = 1; dd <= upTo; dd++) {
+      var k0 = xdDayKey(new Date(y, mo, dd)); keys.push(k0); rec[k0] = 0; iss[k0] = 0; lab.push(String(dd)); tip.push(mon + ' ' + dd + ', ' + y);
+    }
+  } else {
+    for (var i = 11; i >= 0; i--) { var d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      var k = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); keys.push(k); rec[k] = 0; iss[k] = 0;
+      var l0 = d.toLocaleString('en', { month: 'short' }) + (d.getMonth() === 0 || i === 11 ? ' ' + String(d.getFullYear()).slice(2) : '');
+      lab.push(l0); tip.push(l0); }
+  }
+
   ledger.forEach(function(t) {
     if (!(t.item_code in cost) || !t.transaction_date) return;
-    var k = String(t.transaction_date).slice(0, 7); if (!(k in rec)) return;
+    var ld = xdLocalDate(t.transaction_date); if (!ld) return;
+    var k = daily ? xdDayKey(ld) : xdDayKey(ld).slice(0, 7); if (!(k in rec)) return;
     var tag = (String(t.transaction_type || '') + ' ' + String(t.reference_doc || '')).toUpperCase(), uc = cost[t.item_code];
     if (tag.indexOf('MRIF') > -1) iss[k] += (Number(t.qty_out || 0) - Number(t.qty_in || 0)) * uc;
     else if (tag.indexOf('MRR') > -1) rec[k] += (Number(t.qty_in || 0) - Number(t.qty_out || 0)) * uc;
   });
-  var selM = (_mdash.filters && _mdash.filters.month) || 'all';
   if (_xd.charts.flow) _xd.charts.flow.destroy();
   _xd.charts.flow = new Chart(cv, { type: 'bar',
     data: { labels: lab, datasets: [
-      { label: 'Received (MRR)', data: keys.map(function(k) { return Math.round(rec[k]); }), backgroundColor: keys.map(function(k) { return selM === 'all' || selM === k ? '#10b981' : 'rgba(16,185,129,.25)'; }), borderRadius: 3 },
-      { label: 'Issued (MRIF)', data: keys.map(function(k) { return Math.round(iss[k]); }), backgroundColor: keys.map(function(k) { return selM === 'all' || selM === k ? '#1e3a5f' : 'rgba(30,58,95,.25)'; }), borderRadius: 3 }] },
-    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, boxHeight: 10, font: { size: 11 } } }, tooltip: { callbacks: { label: function(c) { return c.dataset.label + ': ' + xdP(c.parsed.y); } } } },
+      { label: 'Received (MRR)', data: keys.map(function(k) { return Math.round(rec[k]); }), backgroundColor: '#10b981', borderRadius: 3 },
+      { label: 'Issued (MRIF)', data: keys.map(function(k) { return Math.round(iss[k]); }), backgroundColor: '#1e3a5f', borderRadius: 3 }] },
+    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, boxHeight: 10, font: { size: 11 } } }, tooltip: { callbacks: { title: function(items) { return items.length ? tip[items[0].dataIndex] : ''; }, label: function(c) { return c.dataset.label + ': ' + xdP(c.parsed.y); } } } },
       scales: { y: { beginAtZero: true, ticks: { callback: function(v) { return xdP(v); }, font: { size: 10 } } }, x: { grid: { display: false }, ticks: { font: { size: 10 } } } } } });
-  if (note) note.textContent = 'Valued at each item’s current unit cost, so older months are approximate. Respects the category, class and location filters.' + (selM !== 'all' ? ' The selected month is highlighted.' : '');
+  if (note) note.textContent = 'Valued at each item’s current unit cost, so older figures are approximate. Respects the category, class and location filters.' + (daily ? ' Showing only ' + xdPeriodRange().label + ' transactions.' : '');
 }
