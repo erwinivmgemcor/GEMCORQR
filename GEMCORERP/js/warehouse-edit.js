@@ -457,6 +457,17 @@ window._whSyncInputsToState = _whSyncInputsToState;
 // ═══════════════════════════════════════════════════════════
 // SAVE — v1.2: Force sync before validation
 // ═══════════════════════════════════════════════════════════
+// v1.3: after a DELETE, re-read the ids from the database. A blocked DELETE (RLS) answers HTTP 200
+// with zero rows, so "response ok" does NOT mean the item is gone. Throws if any of them still exist.
+async function _whVerifyRemoved(ids) {
+  if (!ids || !ids.length) return;
+  var still = await erpFetch('doc_items', 'select=id&id=in.(' + ids.join(',') + ')');
+  if (still && still.length > 0) {
+    throw new Error('The database did not delete ' + still.length + ' removed item(s), so the document was NOT fully updated. '
+      + 'DELETE on doc_items is being blocked (permission/RLS). Tell the admin — nothing else was changed after this step.');
+  }
+}
+
 async function _saveWarehouseEdit() {
   if (_whEditState.isSaving) return;
   if (_whEditState.correctionMode) return _saveWhCorrection();
@@ -547,6 +558,12 @@ async function _saveWarehouseEdit() {
       throw new Error('Document header update failed: ' + docRes.status + ' ' + errText);
     }
 
+    var _hdrRows = null;
+    try { _hdrRows = await docRes.json(); } catch (e) {}
+    if (Array.isArray(_hdrRows) && _hdrRows.length === 0) {
+      throw new Error('The document was not updated (no row matched or the database blocked the update). Nothing was saved.');
+    }
+
     console.log('[WarehouseEdit] ✅ Document header updated');
 
     // STEP 2: Handle items
@@ -561,9 +578,15 @@ async function _saveWarehouseEdit() {
         headers: erpHeaders()
       });
       if (!delRes.ok) {
-        console.warn('[WarehouseEdit] Some items may not have been deleted');
+        var _delErr = '';
+        try { _delErr = await delRes.text(); } catch (e) {}
+        throw new Error('Could not remove the deleted item(s): HTTP ' + delRes.status + ' ' + String(_delErr).substring(0, 150));
       }
+      await _whVerifyRemoved(removedIds);   // v1.3: make sure they are really gone
+      console.log('[WarehouseEdit] ✅ Removed items verified gone');
     }
+
+    var itemErrors = [];
 
     for (var j = 0; j < validItems.length; j++) {
       var item = validItems[j];
@@ -582,9 +605,15 @@ async function _saveWarehouseEdit() {
           })
         });
         if (!updRes.ok) {
-          console.warn('[WarehouseEdit] Failed to update item:', item.itemCode);
+          itemErrors.push('Update ' + item.itemCode + ': HTTP ' + updRes.status);
         } else {
-          console.log('[WarehouseEdit] ✅ Updated item:', item.itemCode, 'issued_qty:', item.issuedQty);
+          var _updRows = null;
+          try { _updRows = await updRes.json(); } catch (e) {}
+          if (Array.isArray(_updRows) && _updRows.length === 0) {
+            itemErrors.push('Update ' + item.itemCode + ': not saved (blocked by the database)');
+          } else {
+            console.log('[WarehouseEdit] ✅ Updated item:', item.itemCode, 'issued_qty:', item.issuedQty);
+          }
         }
       } else {
         var insRes = await fetch(erpUrl('doc_items'), {
@@ -604,9 +633,20 @@ async function _saveWarehouseEdit() {
           })
         });
         if (!insRes.ok) {
-          console.warn('[WarehouseEdit] Failed to insert item:', item.itemCode);
+          itemErrors.push('Add ' + item.itemCode + ': HTTP ' + insRes.status);
+        } else {
+          var _insRows = null;
+          try { _insRows = await insRes.json(); } catch (e) {}
+          if (Array.isArray(_insRows) && _insRows.length === 0) {
+            itemErrors.push('Add ' + item.itemCode + ': not saved (blocked by the database)');
+          }
         }
       }
+    }
+
+    if (itemErrors.length > 0) {
+      throw new Error(itemErrors.length + ' item(s) could not be saved:\n\n' + itemErrors.slice(0, 3).join('\n')
+        + (itemErrors.length > 3 ? '\n... and ' + (itemErrors.length - 3) + ' more' : ''));
     }
 
     console.log('[WarehouseEdit] ✅ Items updated');
@@ -615,7 +655,13 @@ async function _saveWarehouseEdit() {
     console.log('[WarehouseEdit] STEP 3: Computing new status...');
 
     var freshItems = await erpFetch('doc_items',
-      'select=issued_qty,requested_qty&doc_no=eq.' + encodeURIComponent(_whEditState.docNo));
+      'select=id,issued_qty,requested_qty&doc_no=eq.' + encodeURIComponent(_whEditState.docNo));
+
+    // v1.3: what is really in the database must match the form
+    if ((freshItems || []).length !== validItems.length) {
+      throw new Error('The saved items do not match the form (' + (freshItems || []).length + ' in the database, '
+        + validItems.length + ' on the form). Please reload the page and check the document.');
+    }
 
     var allComplete = (freshItems || []).every(function(it) {
       return Number(it.issued_qty || 0) >= Number(it.requested_qty || 0);
@@ -710,6 +756,17 @@ async function _saveWarehouseEdit() {
     }
 
     console.log('[WarehouseEdit] ✅ Status PATCHED to:', newDocStatus);
+
+    // v1.3: keep documents.item_count in step (the Items column in All Requests / MRIF List / MRS List reads it)
+    try {
+      await fetch(erpUrl('documents?doc_no=eq.' + encodeURIComponent(_whEditState.docNo)), {
+        method: 'PATCH',
+        headers: erpHeaders(),
+        body: JSON.stringify({ item_count: validItems.length, updated_at: new Date().toISOString() })
+      });
+    } catch (e) {
+      console.warn('[WarehouseEdit] Could not update item_count:', e);
+    }
 
     // STEP 5: Audit log
     var originalDoc = _whEditState.originalDoc;
