@@ -48,8 +48,8 @@
     return rows.length;
   }
 
-  async function attach(docNos, trnNo, reason) {
-    var rows = await patchDocs(docNos, { is_transmitted: true, transmittal_no: trnNo, transmitted_at: new Date().toISOString() });
+  async function attach(docNos, trnNo, reason, transmittedAt) {
+    var rows = await patchDocs(docNos, { is_transmitted: true, transmittal_no: trnNo, transmitted_at: transmittedAt || new Date().toISOString() });
     rows.forEach(function (r) { log('ATTACH', trnNo, r.doc_no, reason || ''); });
     return rows.length;
   }
