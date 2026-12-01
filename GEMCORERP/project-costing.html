@@ -63,7 +63,7 @@
         <span>Project Costing</span>
       </div>
       <div class="erp-breadcrumb">
-        <span>Gastos ng bawat JO# / SOF# — MRIF labas minus MRS balik</span>
+        <span>Cost per JO# / SOF# — MRIF issued minus MRS returned</span>
       </div>
     </div>
   </div>
@@ -74,7 +74,7 @@
       <div class="kpi-content">
         <div class="kpi-label">Projects</div>
         <div class="kpi-value" id="pcKpiProjects">—</div>
-        <div class="kpi-sub">May issued na materials</div>
+        <div class="kpi-sub">Projects with materials issued</div>
       </div>
     </div>
     <div class="erp-kpi-card kpi-blue">
@@ -82,7 +82,7 @@
       <div class="kpi-content">
         <div class="kpi-label">Total SOF Amount</div>
         <div class="kpi-value" id="pcKpiSof">—</div>
-        <div class="kpi-sub" id="pcKpiSofSub">Galing sa SOF Monitoring sheet</div>
+        <div class="kpi-sub" id="pcKpiSofSub">From the SOF Monitoring sheet</div>
       </div>
     </div>
     <div class="erp-kpi-card kpi-green">
@@ -90,7 +90,7 @@
       <div class="kpi-content">
         <div class="kpi-label">Total Project Cost</div>
         <div class="kpi-value" id="pcKpiNet">—</div>
-        <div class="kpi-sub">Net ng labas at balik</div>
+        <div class="kpi-sub">Issued minus Returned</div>
       </div>
     </div>
     <div class="erp-kpi-card kpi-amber">
@@ -98,7 +98,7 @@
       <div class="kpi-content">
         <div class="kpi-label">Issued (MRIF)</div>
         <div class="kpi-value" id="pcKpiIssued">—</div>
-        <div class="kpi-sub">Kabuuang nilabas</div>
+        <div class="kpi-sub">Total value released (MRIF)</div>
       </div>
     </div>
     <div class="erp-kpi-card kpi-red">
@@ -106,7 +106,7 @@
       <div class="kpi-content">
         <div class="kpi-label">Returned (MRS)</div>
         <div class="kpi-value" id="pcKpiReturned">—</div>
-        <div class="kpi-sub">Kabuuang naibalik</div>
+        <div class="kpi-sub">Total value sent back (MRS)</div>
       </div>
     </div>
   </div>
@@ -146,12 +146,12 @@
             <th>JO No.</th>
             <th>SOF No.</th>
             <th>Project</th>
-            <th class="text-end">SOF Amount</th>
+            <th class="text-end" title="Amount of the SOF, from the SOF Monitoring sheet">SOF Amount</th>
             <th>Client</th>
             <th class="text-center">Items</th>
-            <th class="text-end">Issued</th>
-            <th class="text-end">Returned</th>
-            <th class="text-end">Project Cost</th>
+            <th class="text-end" title="Value of materials released to the project through MRIF">Issued<div class="small fw-normal text-muted">MRIF</div></th>
+            <th class="text-end" title="Value of materials sent back to the warehouse through MRS">Returned<div class="small fw-normal text-muted">MRS</div></th>
+            <th class="text-end" title="Project Cost = Issued − Returned">Project Cost<div class="small fw-normal text-muted">Issued − Returned</div></th>
             <th>Last Activity</th>
           </tr>
         </thead>
@@ -164,7 +164,7 @@
 
   <div class="erp-footer">
     <div>GEMCOR ERP — Project Costing v1.0.0</div>
-    <div id="pcUpdated">Auto-refresh every 60s</div>
+    <div id="pcUpdated">Auto-refresh every 3 min</div>
   </div>
 </div>
 
@@ -180,7 +180,7 @@
         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
       </div>
       <div class="modal-body">
-        <div class="row g-3 mb-3" id="pcModalTotals"></div>
+        <div id="pcModalTotals"></div>
         <h6 class="mb-2"><i class="bi bi-box-seam me-1"></i>Items</h6>
         <div class="erp-table-wrap mb-4">
           <table class="erp-table" style="font-size:0.82rem;">
@@ -188,7 +188,7 @@
               <th>Item Code</th><th>Description</th><th>Unit</th>
               <th class="text-end">Issued</th><th class="text-end">Returned</th>
               <th class="text-end">Net Qty</th><th class="text-end">Avg Cost</th>
-              <th class="text-end">Cost</th>
+              <th class="text-end">Cost</th><th class="text-end">% of Cost</th>
             </tr></thead>
             <tbody id="pcItemsBody"></tbody>
           </table>
@@ -197,7 +197,7 @@
         <div class="erp-table-wrap">
           <table class="erp-table" style="font-size:0.82rem;">
             <thead><tr>
-              <th>Doc No.</th><th>Type</th><th>Date</th><th class="text-end">Cost</th>
+              <th>Doc No.</th><th>Type</th><th>Date</th><th>Effect</th><th class="text-end">Cost</th>
             </tr></thead>
             <tbody id="pcDocsBody"></tbody>
           </table>
