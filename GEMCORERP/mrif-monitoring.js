@@ -87,6 +87,7 @@ async function mrifMonLoad() {
       'select=*&order=needs_attention.desc,request_date.desc,mrif_no.asc,line_no.asc');
 
     _mrifMon.allItems = await mrifMonMergeCancelled(rows || []);   // kasama ang CANCELLED para sa series tracking
+    mrifMonCheckGaps().catch(function (e) { console.warn('[MRIF gaps]', e); });   // babala kung may nawawalang numero sa series
 
     var elapsed = Date.now() - t0;
     console.log('[MRIF Monitoring] Loaded ' + _mrifMon.allItems.length + ' items in ' + elapsed + 'ms');
@@ -142,7 +143,7 @@ async function mrifMonMergeCancelled(rows) {
 async function mrifMonMergeCancelledInner(rows) {
   var docs = [];
   try {
-    docs = await erpFetchAll('documents', 'select=*&doc_type=eq.MRIF&status=eq.CANCELLED&order=doc_no.asc') || [];
+    docs = await erpFetchAll('documents', 'select=*&doc_type=eq.MRIF&or=(status.ilike.cancel*,status.ilike.void*)&order=doc_no.asc') || [];   // CANCELLED / CANCELED / VOID, any case
   } catch (err) {
     console.warn('[MRIF Monitoring] cancelled MRIF lookup failed — hindi isasama ang CANCELLED', err);
     return rows;
@@ -226,6 +227,51 @@ async function mrifMonMergeCancelledInner(rows) {
     return Number(a.line_no || 0) - Number(b.line_no || 0);
   });
   return all;
+}
+
+// ═══════════════════════════════════════════════════════════
+// SERIES GAP CHECK — babala kapag may MRIF number na wala sa documents (hindi na-save / nabura).
+// Ang "Mark as VOID" ay gumagawa ng CANCELLED na placeholder para tuloy-tuloy ang series at may nakatalang dahilan.
+// ═══════════════════════════════════════════════════════════
+async function mrifMonCheckGaps() {
+  var docs = await erpFetchAll('documents', 'select=doc_no&doc_type=eq.MRIF&order=doc_no.asc') || [];
+  var nums = {}, min = Infinity, max = 0;
+  docs.forEach(function (d) { var m = /^MRIF(\d+)/i.exec(String(d.doc_no || '')); if (!m) return; var n = parseInt(m[1], 10); nums[n] = true; if (n < min) min = n; if (n > max) max = n; });
+  var gaps = [];
+  if (isFinite(min)) for (var n = min; n <= max; n++) if (!nums[n]) gaps.push(n);
+  _mrifMon.gaps = gaps;
+  var host = document.getElementById('mrifMonGapBanner');
+  if (!host) {
+    var anchor = document.getElementById('mrifMonSearchInput'); anchor = anchor && anchor.closest('.erp-card'); if (!anchor) return;
+    host = document.createElement('div'); host.id = 'mrifMonGapBanner'; anchor.parentNode.insertBefore(host, anchor);
+  }
+  if (!gaps.length) { host.innerHTML = ''; return; }
+  var pad = function (n) { return 'MRIF' + String(n).padStart(7, '0'); };
+  var canFix = (localStorage.getItem('ivm_userRole') || '') === 'warehouse';
+  host.innerHTML = '<div class="alert alert-warning d-flex flex-wrap align-items-center gap-2 py-2" style="margin-bottom:16px">' +
+    '<i class="bi bi-exclamation-triangle-fill"></i><div class="flex-grow-1"><b>' + gaps.length + ' nawawalang MRIF number</b> sa series: ' +
+    gaps.slice(-12).map(pad).join(', ') + (gaps.length > 12 ? ' … (+' + (gaps.length - 12) + ' mas luma)' : '') +
+    '<div class="small text-muted">Ang numero ay nagamit pero walang nakasave na dokumento. Alamin muna kung bakit bago i-VOID.</div></div>' +
+    (canFix ? '<button class="btn btn-sm btn-outline-dark" onclick="mrifMonVoidGaps()"><i class="bi bi-x-octagon"></i> Mark as VOID</button>' : '') + '</div>';
+}
+async function mrifMonVoidGaps() {
+  var gaps = (_mrifMon.gaps || []).slice(); if (!gaps.length) return;
+  var reason = prompt(gaps.length + ' numero ang gagawing VOID (CANCELLED placeholder).\nDahilan:', 'Number issued but the form was not saved');
+  if (reason === null) return; reason = String(reason).trim() || 'Number issued but the form was not saved';
+  var user = localStorage.getItem('ivm_userFullname') || localStorage.getItem('ivm_username') || '', done = 0, errs = [];
+  for (var i = 0; i < gaps.length; i++) {
+    var no = 'MRIF' + String(gaps[i]).padStart(7, '0');
+    try {
+      var ex = await erpFetch('documents', 'select=id&doc_no=like.' + encodeURIComponent(no) + '*&limit=1');
+      if (ex && ex.length) { continue; }
+      var now = new Date().toISOString();
+      await erpFetch('documents', '', { method: 'POST', body: { doc_no: no, doc_type: 'MRIF', status: 'CANCELLED', is_bal: false, requestor: 'SYSTEM', department: '-', item_count: 0,
+        remarks: 'VOID: ' + reason + ' (marked by ' + user + ' on ' + now.slice(0, 10) + ')', date_prepared: now.slice(0, 10), created_at: now, updated_at: now } });
+      done++;
+    } catch (e) { errs.push(no + ': ' + (e && e.message || e)); }
+  }
+  alert('VOID na: ' + done + ' / ' + gaps.length + (errs.length ? '\n\nMay error:\n' + errs.slice(0, 5).join('\n') : ''));
+  if (typeof mrifMonLoad === 'function') mrifMonLoad(true);
 }
 
 // ═══════════════════════════════════════════════════════════

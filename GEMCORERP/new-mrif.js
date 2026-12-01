@@ -536,87 +536,29 @@ async function submitMrif() {
   }
 
   try {
-    // Step 1: RPC for doc number
-    console.log('[Submit] Calling RPC...');
-    var rpcRes = await fetch(erpUrl('rpc/get_next_doc_number'), {
-      method: 'POST',
-      headers: erpHeaders(),
-      body: JSON.stringify({ p_prefix: 'MRIF' })
-    });
-    
-    if (!rpcRes.ok) throw new Error('RPC failed: ' + rpcRes.status);
-    
-    var nextNum = await rpcRes.json();
-    if (!nextNum || typeof nextNum !== 'number') {
-      throw new Error('Invalid RPC response');
-    }
-    
-    var padded = String(nextNum).padStart(7, '0');
+    // Safe create: number is reused if an earlier save failed, header + items are retried, nothing is left half-saved (see erp-safe-doc.js)
     var deptSuffix = department.toLowerCase().replace(/[^a-z0-9]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
-    var docNo = 'MRIF' + padded + (deptSuffix ? '-' + deptSuffix : '');
-    
-    console.log('[Submit] Doc No:', docNo);
-    
-    // Step 2: Insert document
-         var docRes = await fetch(erpUrl('documents'), {
-      method: 'POST',
-      headers: erpHeaders({ 'Prefer': 'return=representation' }),
-      body: JSON.stringify({
-        doc_no: docNo,
-        doc_type: 'MRIF',
-        status: 'PENDING',
-        is_bal: false,
-        requestor: _mrifState.requestor,
-        department: department,
-        jo_no: _mrifState.joNo,
-        gem_so_no: _mrifState.gemSoNo || _mrifState.sofNo,
-        item_count: validItems.length,
-        client_name: _mrifState.clientName,
-        project: _mrifState.project,
-        sof_no: _mrifState.sofNo,                    // ✅ NEW
+    var created = await ErpSafeDoc.create({
+      prefix: 'MRIF', suffix: deptSuffix,
+      header: {
+        doc_type: 'MRIF', status: 'PENDING', is_bal: false,
+        requestor: _mrifState.requestor, department: department, jo_no: _mrifState.joNo,
+        gem_so_no: _mrifState.gemSoNo || _mrifState.sofNo, item_count: validItems.length,
+        client_name: _mrifState.clientName, project: _mrifState.project, sof_no: _mrifState.sofNo,
         date_prepared: new Date().toISOString().split('T')[0],
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString()
-      })
+        created_at: new Date().toISOString(), updated_at: new Date().toISOString()
+      },
+      items: function(docId, docNo) {
+        return validItems.map(function(it, idx) {
+          return { document_id: docId, doc_no: docNo, line_no: idx + 1, item_code: it.code, description: it.description,
+                   requested_qty: it.qty, issued_qty: 0, unit: it.unit, remarks: it.remarks || 'PENDING', row_index: idx + 1 };
+        });
+      }
     });
-    
-    if (!docRes.ok) {
-      var errText = await docRes.text();
-      throw new Error('Insert doc failed: ' + docRes.status + ' ' + errText);
-    }
-    
-    var docArr = await docRes.json();
-    var doc = docArr[0];
-    if (!doc || !doc.id) throw new Error('No document ID returned');
-    
-    // Step 3: Insert items
-    var itemPayloads = validItems.map(function(it, idx) {
-      return {
-        document_id: doc.id,
-        doc_no: docNo,
-        line_no: idx + 1,
-        item_code: it.code,
-        description: it.description,
-        requested_qty: it.qty,
-        issued_qty: 0,
-        unit: it.unit,
-        remarks: it.remarks || 'PENDING',
-        row_index: idx + 1
-      };
-    });
-    
-       var itemsRes = await fetch(erpUrl('doc_items'), {
-      method: 'POST',
-      headers: erpHeaders(),
-      body: JSON.stringify(itemPayloads)
-    });
-    
-    if (!itemsRes.ok) {
-      var itemsErrText = await itemsRes.text();  
-      throw new Error('Insert items failed: ' + itemsRes.status + ' ' + itemsErrText);
-    }
-    
-       // ═══════════════════════════════════════════════════════════
+    var docNo = created.docNo;
+    console.log('[Submit] Doc No:', docNo, created.reusedNumber ? '(reused number)' : '');
+
+    // ═══════════════════════════════════════════════════════════
     // ⚠️ SOF# is REFERENCE ONLY — NO allocation from MRIF
     // Allocation happens on MRR (actual receipt)
     // ═══════════════════════════════════════════════════════════
