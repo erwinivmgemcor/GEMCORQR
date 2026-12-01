@@ -903,7 +903,9 @@ function erpOpenAddItemModal() {
   document.getElementById('addItemLocation').value = 'PROJECT STOCK';
   document.getElementById('addItemUnit').value = 'PIECE';
   document.getElementById('addItemCost').value = '';
-  var _at = document.getElementById('addItemAssetType'); if (_at) { _at.value = ''; erpAddItemAssetChanged(); }
+  var _ac = document.getElementById('addItemAssetClass'); if (_ac) { _ac.value = ''; }
+  var _at = document.getElementById('addItemAssetType'); if (_at) { _at.value = ''; }
+  if (_ac || _at) erpAddItemAssetChanged();
   document.getElementById('addItemCodeStatus').innerHTML = '';
   
   _addItemLastCheckCode = '';
@@ -952,15 +954,14 @@ function erpCheckAddItemCode() {
   }, 500);
 }
 
-// Fixed Asset type on the Add New Item form (tag is applied right after the item is created)
+// Asset Management on the Add New Item form: Classification (Fixed / Non-Capitalized) + Category.
+// The tag is applied right after the item is created.
 function erpAddItemAssetChanged() {
-  var t = document.getElementById('addItemAssetType'); if (!t) return;
-  var rm = t.value === 'REPAIRS_MAINTENANCE';
-  var w = document.getElementById('addItemTreatWrap'); if (w) w.style.display = rm ? '' : 'none';
-  var h = document.getElementById('addItemAssetHint'); if (h) h.style.display = t.value ? '' : 'none';
-  var cap = document.querySelector('#addItemAssetTreat option[value="CAPITAL"]');
-  var role = (localStorage.getItem('ivm_userRole') || '').toLowerCase();
-  if (cap) cap.disabled = (role !== 'warehouse' && role !== 'finance');   // same rule as Fixed Assets page (FA_CAPITAL_ROLES)
+  var c = document.getElementById('addItemAssetClass'); if (!c) return;
+  var on = !!c.value;
+  var w = document.getElementById('addItemAssetTypeWrap'); if (w) w.style.display = on ? '' : 'none';
+  var t = document.getElementById('addItemAssetType'); if (t && !on) t.value = '';
+  var h = document.getElementById('addItemAssetHint'); if (h) h.style.display = on ? '' : 'none';
 }
 
 async function erpSubmitNewItem() {
@@ -973,8 +974,10 @@ async function erpSubmitNewItem() {
   var unit = (document.getElementById('addItemUnit').value || '').trim();
   var costRaw = (document.getElementById('addItemCost').value || '').trim();
   var cost = costRaw ? parseFloat(costRaw) : 0;
-  var assetType = (document.getElementById('addItemAssetType') || {}).value || '';
-  var assetTreat = assetType === 'REPAIRS_MAINTENANCE' ? ((document.getElementById('addItemAssetTreat') || {}).value || 'EXPENSE') : null;
+  var assetClass = (document.getElementById('addItemAssetClass') || {}).value || '';
+  var assetType = assetClass ? ((document.getElementById('addItemAssetType') || {}).value || '') : '';
+  var assetCatEl = document.getElementById('addItemAssetType');
+  var assetCatLabel = (assetCatEl && assetCatEl.selectedIndex >= 0) ? assetCatEl.options[assetCatEl.selectedIndex].text : '';
   
   if (!code) { erpShowToast('Item Code is required', 'warning'); return; }
   if (!desc) { erpShowToast('Description is required', 'warning'); return; }
@@ -982,6 +985,7 @@ async function erpSubmitNewItem() {
   if (!location) { erpShowToast('Location is required', 'warning'); return; }
   if (!unit) { erpShowToast('Base Unit is required', 'warning'); return; }
   if (isNaN(cost) || cost < 0) { erpShowToast('Unit Cost must be valid', 'warning'); return; }
+  if (assetClass && !assetType) { erpShowToast('Choose an Asset Category (or set Classification back to Regular stock item)', 'warning'); return; }
   
   var createdBy = localStorage.getItem('ivm_userFullname') || 
                   localStorage.getItem('ivm_username') || 
@@ -1016,18 +1020,30 @@ async function erpSubmitNewItem() {
     var data = await res.json();
     if (!data || !data.success) throw new Error((data && data.error) || 'Failed to add item');
 
-    // Fixed asset? Tag it now so it never counts as inventory (writes asset_type only).
-    if (assetType) {
+    // Asset (Fixed or Non-Capitalized)? Tag it now so it never counts as inventory (writes asset_type / asset_class only).
+    if (assetClass && assetType) {
       try {
-        var tagRes = await fetch(erpUrl('erp_items?item_code=eq.' + encodeURIComponent(data.item_code || code)), {
-          method: 'PATCH', headers: erpHeaders(),
-          body: JSON.stringify({ asset_type: assetType, asset_treatment: assetTreat, updated_at: new Date().toISOString(), updated_by: createdBy })
-        });
-        if (!tagRes.ok) throw new Error('HTTP ' + tagRes.status);
-        erpShowToast('Added as Fixed Asset — see Reports → Fixed Assets', 'success');
+        var tagUrl = erpUrl('erp_items?item_code=eq.' + encodeURIComponent(data.item_code || code));
+        var tagBody = { asset_type: assetType, asset_class: assetClass, asset_treatment: null, updated_at: new Date().toISOString(), updated_by: createdBy };
+        var tagRes = await fetch(tagUrl, { method: 'PATCH', headers: erpHeaders(), body: JSON.stringify(tagBody) });
+        var tagErrTxt = '';
+        if (!tagRes.ok) {
+          tagErrTxt = String(await tagRes.text()).slice(0, 160);
+          // asset_class column not created yet (asset-management.sql not run): a Fixed Asset can still be tagged the old way
+          if (/asset_class/i.test(tagErrTxt) && assetClass === 'FIXED') {
+            delete tagBody.asset_class;
+            tagRes = await fetch(tagUrl, { method: 'PATCH', headers: erpHeaders(), body: JSON.stringify(tagBody) });
+            tagErrTxt = tagRes.ok ? '' : String(await tagRes.text()).slice(0, 160);
+          }
+        }
+        if (!tagRes.ok) throw new Error('HTTP ' + tagRes.status + ' ' + tagErrTxt);
+        var tagRows = await tagRes.json();
+        if (!tagRows || !tagRows.length) throw new Error('No item was updated');
+        erpShowToast('Added as ' + (assetClass === 'FIXED' ? 'Fixed Asset' : 'Non-Capitalized Asset') + ' · ' + assetCatLabel + ' — see Reports → Asset Management', 'success');
       } catch (tagErr) {
         console.error('[erpSubmitNewItem] tag failed', tagErr);
-        erpShowToast('Item added, but tagging as fixed asset failed. Tag it in Reports → Fixed Assets.', 'warning');
+        var needSql = /asset_class/i.test(String(tagErr && tagErr.message));
+        erpShowToast('Item added, but registering it as an asset failed.' + (needSql ? ' Run asset-management.sql once in Supabase, then tag it' : ' Tag it') + ' in Reports → Asset Management.', 'warning');
       }
     }
     
@@ -2516,7 +2532,7 @@ document.addEventListener('DOMContentLoaded', function () {
 // ═══════════════════════════════════════════════════════════
 // EXPORT — Inventory Master → Excel (.xlsx)
 // Ine-export ang LAHAT ng items na pasok sa kasalukuyang filters (hindi lang ang nakikita sa page).
-// Walang filter = buong Inventory Master. Hindi kasama ang fixed assets (nasa Fixed Assets page sila).
+// Walang filter = buong Inventory Master. Hindi kasama ang assets (nasa Asset Management page sila).
 // ═══════════════════════════════════════════════════════════
 function erpLoadXlsxLib() {
   return new Promise(function(resolve, reject) {

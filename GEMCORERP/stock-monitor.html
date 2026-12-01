@@ -643,28 +643,33 @@
         <div class="row g-3 mb-3">
           <div class="col-md-6">
             <label class="form-label fw-bold">
-              Fixed Asset Type <span class="text-muted small">(optional)</span>
+              Asset Classification <span class="text-muted small">(optional)</span>
             </label>
-            <select id="addItemAssetType" class="form-select form-select-lg" onchange="erpAddItemAssetChanged()">
+            <select id="addItemAssetClass" class="form-select form-select-lg" onchange="erpAddItemAssetChanged()">
               <option value="">— Regular stock item —</option>
-              <option value="TOOLS">Tools</option>
-              <option value="MACHINERIES_EQUIPMENT">Machineries and Equipment</option>
-              <option value="OFFICE_EQUIPMENT">Office Equipment</option>
-              <option value="OFFICE_FURNITURE">Office Furniture</option>
-              <option value="OFFICE_FIXTURES">Office Fixtures</option>
-              <option value="REPAIRS_MAINTENANCE">Repairs and Maintenance</option>
+              <option value="FIXED">Fixed Asset</option>
+              <option value="NON_CAPITALIZED">Non-Capitalized Asset</option>
             </select>
           </div>
-          <div class="col-md-6" id="addItemTreatWrap" style="display:none">
-            <label class="form-label fw-bold">Repair treatment</label>
-            <select id="addItemAssetTreat" class="form-select form-select-lg">
-              <option value="EXPENSE">Expense (minor repair)</option>
-              <option value="CAPITAL">Capital (major / adds to useful life)</option>
+          <div class="col-md-6" id="addItemAssetTypeWrap" style="display:none">
+            <label class="form-label fw-bold">
+              Asset Category <span class="text-danger">*</span>
+            </label>
+            <select id="addItemAssetType" class="form-select form-select-lg">
+              <option value="">— Select category —</option>
+              <option value="MACHINERY_PRODUCTION">Machinery &amp; Production Equipment</option>
+              <option value="TOOLS_EQUIPMENT">Tools &amp; Equipment</option>
+              <option value="IT_COMPUTER_EQUIPMENT">IT &amp; Computer Equipment</option>
+              <option value="FURNITURE_FIXTURES">Furniture &amp; Fixtures</option>
+              <option value="MATERIAL_HANDLING">Material Handling Equipment</option>
+              <option value="VEHICLES_TRANSPORT">Vehicles &amp; Transportation</option>
+              <option value="ELECTRICAL_UTILITY">Electrical &amp; Utility Equipment</option>
+              <option value="SAFETY_SECURITY">Safety &amp; Security Equipment</option>
             </select>
           </div>
           <div class="col-12">
             <div class="form-text" id="addItemAssetHint" style="display:none">
-              <i class="bi bi-building-gear"></i> Fixed assets are kept <b>out of Inventory Value</b> and the stock reports. They appear in <b>Reports → Fixed Assets</b>.
+              <i class="bi bi-building-gear"></i> Assets (Fixed or Non-Capitalized) are kept <b>out of Inventory Value</b> and the stock reports. They appear in <b>Reports → Asset Management</b>.
             </div>
           </div>
         </div>

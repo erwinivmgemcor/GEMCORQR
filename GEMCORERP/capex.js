@@ -116,7 +116,7 @@ async function cxLoad() {
     cxId('cxAccBody').innerHTML = '<tr><td colspan="9" class="erp-empty text-danger">Could not load accountability forms.</td></tr>';
   }
 }
-// Galing sa Fixed Assets page: capex.html?assign=TOOLS0009 → bagong Accountability Form na naka-load na ang item
+// Galing sa Asset Management page: capex.html?assign=TOOLS0009 → bagong Accountability Form na naka-load na ang item
 var _cxAssignDone = false;
 async function cxHandleAssignParam() {
   if (_cxAssignDone) return; _cxAssignDone = true;
@@ -738,7 +738,7 @@ function cxAccFromRequest() {
 }
 async function cxAccReturn(id) {
   var a = CX.accs.filter(function (x) { return Number(x.id) === Number(id); })[0]; if (!a) return;
-  if (!confirm(cxAfLabel(a.af_no) + ' — ' + (a.issued_to || '') + '\n\nI-mark bilang RETURNED (naibalik na ng empleyado ang mga item)?\nHindi na ito lalabas sa "Accountable To" ng Fixed Assets.')) return;
+  if (!confirm(cxAfLabel(a.af_no) + ' — ' + (a.issued_to || '') + '\n\nI-mark bilang RETURNED (naibalik na ng empleyado ang mga item)?\nHindi na ito lalabas sa "Accountable To" ng Asset Management.')) return;
   try { await erpFetch(CX_ACC, 'id=eq.' + id, { method: 'PATCH', body: { status: 'RETURNED', date_returned: cxToday(), updated_at: new Date().toISOString() } }); cxToast('Marked as returned'); cxLoad(); }
   catch (e) { cxToast('Failed: ' + (e && e.message || e)); }
 }

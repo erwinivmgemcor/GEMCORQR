@@ -234,7 +234,7 @@
         },
         {
           id: 'fixed-assets',
-          label: 'Fixed Assets',
+          label: 'Asset Management',
           icon: 'bi-building-gear',
           href: 'fixed-assets.html',
           roles: ['warehouse', 'finance', 'management', 'dev']
@@ -403,7 +403,7 @@
     'weekly-monitor': 'Weekly Monitoring',
     'monthly-movement': 'Monthly Movement',
     'aging-monitor': 'Aging Monitor',
-    'fixed-assets': 'Fixed Assets',
+    'fixed-assets': 'Asset Management',
     'capex': 'CAPEX & Accountability',
     'ar-form': 'AR (Acknowledgement Receipt)',
     'scrap-monitor': 'Scrap Monitoring',

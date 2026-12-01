@@ -1,4 +1,4 @@
-/* GEMCOR ERP — Fixed Assets (scoped to #fa-page) */
+/* GEMCOR ERP — Asset Management (scoped to #fa-page; formerly Fixed Assets) */
 :root { --fa-ink:#0f172a; --fa-muted:#64748b; --fa-line:#e5eaf2; }
 #fa-page .erp-kpi-card { position:relative; overflow:hidden; border:1px solid var(--fa-line); border-radius:16px; background:#fff;
   box-shadow:0 1px 2px rgba(15,23,42,.04),0 8px 24px -12px rgba(30,58,95,.18); }
@@ -56,3 +56,10 @@
 
 .fa-table tr.fa-off td { opacity:.5; }
 .fa-table tr.fa-off td:last-child { opacity:1; }
+
+/* v2.0 — classification cards + guide */
+.fa-classes { display:grid; grid-template-columns:repeat(2,1fr); gap:12px; }
+@media (max-width:640px) { .fa-classes { grid-template-columns:1fr; } }
+.fa-chip { display:inline-block; margin:2px 4px 2px 0; padding:2px 9px; border-radius:99px; font-size:.74rem; font-weight:600; }
+.fa-chip.fx { background:#dbeafe; color:#1e40af; } .fa-chip.nc { background:#fef3c7; color:#92400e; }
+.fa-guide-cat { margin-bottom:12px; } .fa-guide-cat > b { font-size:.85rem; display:block; margin-bottom:2px; }
