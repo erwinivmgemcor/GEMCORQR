@@ -687,7 +687,7 @@ function mdashRenderActiveFilters() {
   host.innerHTML =
     '<span class="mdash-af-label"><i class="bi bi-funnel-fill"></i> Active filters</span>' + chips.join('') +
     '<button type="button" class="mdash-af-clear" onclick="mdashClearFilter(\'all\')"><i class="bi bi-arrow-counterclockwise me-1"></i>Clear all</button>' +
-    (monthOn ? '<div class="mdash-af-note">MRR, MRIF at turnover ay para sa <b>' + erpEsc(mdashPeriodLabel()) + '</b>. ' +
+    (monthOn ? '<div class="mdash-af-note">Ang mga <b>transaction</b> (MRR, MRIF, turnover, issued/received lists at daily chart) ay <b>' + erpEsc(mdashPeriodLabel()) + ' lang</b>. ' +
       'Ang stock value, replenishment at out-of-stock ay <b>live balances ngayon</b>, hindi month-end.</div>' : '');
 }
 
