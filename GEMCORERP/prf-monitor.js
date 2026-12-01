@@ -517,7 +517,7 @@ html += '<tr class="' + (status === 'CANCELED' ? 'prf-row-canceled' : '') + '">'
         '<button class="erp-action-btn" onclick="openPrfPrintPreview(' + safeId + ')" title="Print">' +
           '<i class="bi bi-printer"></i>' +
         '</button>' +
-        '<button class="erp-action-btn" onclick="openEditPrfNo(' + safeId + ', \'' + safePrf + '\')" title="Edit PRF No.">' +
+        '<button class="erp-action-btn" onclick="openEditPrfNo(' + safeId + ', \'' + safePrf + '\')" title="Edit PRF No. & Date">' +
           '<i class="bi bi-tag"></i>' +
         '</button>' +
         (status === 'CANCELED' ? '' :
@@ -1084,11 +1084,69 @@ function viewPrfDetailsFromItem(prfId) {
 // ═══════════════════════════════════════════════════════════
 // EDIT PRF NO
 // ═══════════════════════════════════════════════════════════
+// ── Edit PRF No. & Date ───────────────────────────────────────────────
+// DRAFT lang ang pwedeng palitan ang PRF Date (created_at) at Date Needed — para sa mga
+// PRF na late napirmahan. Ang PRF No. ay pwedeng palitan sa kahit anong PRF (gaya ng dati).
+var _editPrfNoState = { prf: null, isDraft: false, origDate: null, origNeeded: null, neededTouched: false };
+
+function _epIso(d) {
+  var p = function(n) { return String(n).padStart(2, '0'); };
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+}
+function _epParse(iso) {            // 'YYYY-MM-DD' -> local Date (00:00)
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''));
+  return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null;
+}
+function _epDayDiff(a, b) {         // b - a in whole days (DST-safe)
+  return Math.round((Date.UTC(b.getFullYear(), b.getMonth(), b.getDate()) -
+                     Date.UTC(a.getFullYear(), a.getMonth(), a.getDate())) / 86400000);
+}
+function _epAddDays(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n); }
+
+// 'PRF#11-20' / 'PRF#11-20.2'  ->  { m:11, d:20, suffix:'.2' } ; iba pang format -> null
+function _epParseDateNo(no) {
+  var m = /^PRF#(\d{1,2})-(\d{1,2})(\.\d+)?$/i.exec(String(no || '').trim());
+  return m ? { m: +m[1], d: +m[2], suffix: m[3] || '' } : null;
+}
+
 function openEditPrfNo(prfId, currentPrfNo) {
+  var prf = (_prfMonitor.allPrfs || []).find(function(p) { return String(p.id) === String(prfId); }) || null;
+  var isDraft = _prfIsDraft(prf);
+  var st = _editPrfNoState;
+  st.prf = prf; st.isDraft = isDraft; st.neededTouched = false;
+
   document.getElementById('editPrfId').value = prfId;
   document.getElementById('editPrfOldNo').value = currentPrfNo;
   document.getElementById('editPrfOldNoDisplay').value = currentPrfNo;
   document.getElementById('editPrfNewNo').value = currentPrfNo;
+
+  var wrap = document.getElementById('editPrfDateWrap');
+  var dateEl = document.getElementById('editPrfDate');
+  var needEl = document.getElementById('editPrfDateNeeded');
+  var autoEl = document.getElementById('editPrfAutoNo');
+  var note = document.getElementById('editPrfDateNote');
+
+  if (prf && prf.created_at) {
+    var created = new Date(prf.created_at);
+    st.origDate = new Date(created.getFullYear(), created.getMonth(), created.getDate());
+    var needed = _epParse(String(prf.date_needed || '').slice(0, 10)) || _epAddDays(st.origDate, 13);
+    st.origNeeded = needed;
+    dateEl.value = _epIso(st.origDate);
+    needEl.value = _epIso(needed);
+    var parsed = _epParseDateNo(currentPrfNo);
+    // auto-sync lang kung date-style ang PRF No. at tugma sa dating petsa (hal. PRF#11-20 = Nov 20)
+    autoEl.checked = !!(parsed && parsed.m === st.origDate.getMonth() + 1 && parsed.d === st.origDate.getDate());
+  } else {
+    st.origDate = null; st.origNeeded = null;
+    dateEl.value = ''; needEl.value = ''; autoEl.checked = false;
+  }
+
+  dateEl.disabled = needEl.disabled = autoEl.disabled = !isDraft;
+  document.getElementById('editPrfDateToday').disabled = !isDraft;
+  note.textContent = isDraft
+    ? 'Draft pa ito, kaya pwede pang palitan ang petsa. Kapag binago ang PRF Date, sasabay ang Date Needed (puwede mo pang baguhin).'
+    : 'Finalized na ang PRF na ito — hindi na mababago ang petsa. (PRF No. lang ang pwedeng palitan.)';
+  wrap.style.display = prf ? '' : 'none';
 
   var modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('editPrfNoModal'));
   modal.show();
@@ -1100,41 +1158,134 @@ function openEditPrfNo(prfId, currentPrfNo) {
   }, 300);
 }
 
+// Nagbago ang PRF Date -> sundan ng Date Needed at (kung naka-check) ng PRF No.
+function _epOnDateChange() {
+  var st = _editPrfNoState;
+  var nd = _epParse(document.getElementById('editPrfDate').value);
+  if (!nd || !st.origDate) return;
+  if (!st.neededTouched && st.origNeeded) {
+    document.getElementById('editPrfDateNeeded').value = _epIso(_epAddDays(st.origNeeded, _epDayDiff(st.origDate, nd)));
+  }
+  if (document.getElementById('editPrfAutoNo').checked) _epApplyAutoNo();
+}
+function _epApplyAutoNo() {
+  var nd = _epParse(document.getElementById('editPrfDate').value);
+  var old = _epParseDateNo(document.getElementById('editPrfOldNo').value);
+  if (!nd || !old) return;
+  document.getElementById('editPrfNewNo').value = 'PRF#' + (nd.getMonth() + 1) + '-' + nd.getDate() + old.suffix;   // pareho ng new-prf.js; buo ang .2 batch suffix
+}
+(function _epBind() {
+  function bind() {
+    var d = document.getElementById('editPrfDate');
+    if (!d || d._epBound) return;
+    d._epBound = true;
+    d.addEventListener('change', _epOnDateChange);
+    document.getElementById('editPrfDateToday').addEventListener('click', function() {
+      d.value = _epIso(new Date());
+      _epOnDateChange();
+    });
+    document.getElementById('editPrfDateNeeded').addEventListener('input', function() { _editPrfNoState.neededTouched = true; });
+    document.getElementById('editPrfAutoNo').addEventListener('change', function() { if (this.checked) _epApplyAutoNo(); });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind); else bind();
+})();
+
 async function saveEditedPrfNo() {
   var prfId = document.getElementById('editPrfId').value;
   var oldNo = document.getElementById('editPrfOldNo').value;
   var newNo = document.getElementById('editPrfNewNo').value.trim();
+  var st = _editPrfNoState;
+  var prf = st.prf;
 
   if (!newNo) {
     erpShowToast('New PRF No. required', 'warning');
     return;
   }
 
-  if (newNo === oldNo) {
+  // ── ano ang nagbago? ──
+  var noChanged = newNo !== oldNo;
+  var newDate = _epParse(document.getElementById('editPrfDate').value);
+  var newNeeded = _epParse(document.getElementById('editPrfDateNeeded').value);
+  var dateChanged = !!(st.isDraft && prf && st.origDate && newDate && _epDayDiff(st.origDate, newDate) !== 0);
+  var neededChanged = !!(st.isDraft && prf && newNeeded && (!st.origNeeded || _epDayDiff(st.origNeeded, newNeeded) !== 0));
+
+  if (!noChanged && !dateChanged && !neededChanged) {
     bootstrap.Modal.getInstance(document.getElementById('editPrfNoModal')).hide();
     return;
   }
 
   try {
-    var res = await fetch(erpUrl('prf_documents?id=eq.' + prfId), {
-      method: 'PATCH',
-      headers: erpHeaders(),
-      body: JSON.stringify({
-        prf_no: newNo,
-        updated_at: new Date().toISOString()
-      })
-    });
+    // duplicate check — hindi dapat magkapareho ang PRF No.
+    if (noChanged) {
+      var dup = await fetch(erpUrl('prf_documents?select=id&prf_no=eq.' + encodeURIComponent(newNo) +
+        '&id=neq.' + encodeURIComponent(prfId) + '&limit=1'), { headers: erpHeaders() });
+      if (dup.ok) {
+        var dupRows = await dup.json();
+        if (dupRows && dupRows.length) {
+          erpShowToast('May PRF na na gumagamit ng ' + newNo + '. Pumili ng ibang numero.', 'warning');
+          return;
+        }
+      }
+    }
 
-    if (!res.ok) throw new Error('Update failed');
+    var payload = { updated_at: new Date().toISOString() };
+    if (noChanged) {
+      payload.prf_no = newNo;
+      // base_prf_no (para sa version grouping) — sabay lang sa draft, o kung ito mismo ang base
+      var oldBase = prf && prf.base_prf_no ? String(prf.base_prf_no) : '';
+      if (oldBase && (oldBase === oldNo || (st.isDraft && _epParseDateNo(oldBase)))) {
+        var nb = _epParseDateNo(newNo);
+        var ob = _epParseDateNo(oldBase);
+        payload.base_prf_no = (oldBase === oldNo || !nb || !ob) ? newNo : ('PRF#' + nb.m + '-' + nb.d + ob.suffix);
+      }
+    }
+    if (dateChanged) {
+      // iwan ang oras ng dating created_at; kung ngayon ang napili, gamitin ang oras ngayon
+      var orig = new Date(prf.created_at);
+      var now = new Date();
+      var isToday = _epDayDiff(newDate, now) === 0;
+      var src = isToday ? now : orig;
+      payload.created_at = new Date(newDate.getFullYear(), newDate.getMonth(), newDate.getDate(),
+        src.getHours(), src.getMinutes(), src.getSeconds()).toISOString();
+    }
 
-    await fetch(erpUrl('prf_items?prf_id=eq.' + prfId), {
+    var res = await fetch(erpUrl('prf_documents?id=eq.' + encodeURIComponent(prfId)), {
       method: 'PATCH',
-      headers: erpHeaders(),
-      body: JSON.stringify({ prf_no: newNo })
+      headers: erpHeaders({ 'Prefer': 'return=representation' }),
+      body: JSON.stringify(payload)
     });
+    var out = res.ok ? await res.json() : null;
+    if (!res.ok || !out || !out.length) throw new Error(res.ok ? 'hindi pinayagan ng database (RLS/permission)' : 'Update failed (HTTP ' + res.status + ')');
+
+    if (noChanged) {
+      var ir = await fetch(erpUrl('prf_items?prf_id=eq.' + encodeURIComponent(prfId)), {
+        method: 'PATCH',
+        headers: erpHeaders(),
+        body: JSON.stringify({ prf_no: newNo })
+      });
+      if (!ir.ok) console.warn('[saveEditedPrfNo] prf_items prf_no update failed', ir.status);
+    }
+
+    // Date Needed — hiwalay para hindi masira ang save kung wala pa ang column
+    var neededWarn = '';
+    if (neededChanged) {
+      try {
+        var nr = await fetch(erpUrl('prf_documents?id=eq.' + encodeURIComponent(prfId)), {
+          method: 'PATCH',
+          headers: erpHeaders({ 'Prefer': 'return=minimal' }),
+          body: JSON.stringify({ date_needed: _epIso(newNeeded) })
+        });
+        if (!nr.ok) throw new Error('HTTP ' + nr.status);
+      } catch (ne) {
+        neededWarn = ' (Hindi na-save ang Date Needed: ' + ne.message + ')';
+      }
+    }
 
     bootstrap.Modal.getInstance(document.getElementById('editPrfNoModal')).hide();
-    erpShowToast('✅ PRF No. updated to ' + newNo, 'success');
+    var parts = [];
+    if (noChanged) parts.push('PRF No. → ' + newNo);
+    if (dateChanged) parts.push('Date → ' + newDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }));
+    erpShowToast('✅ ' + (parts.join(' · ') || 'Updated') + neededWarn, neededWarn ? 'warning' : 'success');
 
     prfMonitorLoad();
   } catch(err) {
