@@ -1,17 +1,17 @@
 // ============================================================
-// GEMCOR ERP — Asset Management (v2.0, formerly "Fixed Assets")
+// GEMCOR ERP — Asset Management (v2.1, formerly "Fixed Assets")
 // Every item tagged in this module has a CLASSIFICATION (Fixed Asset or Non-Capitalized Asset, column erp_items.asset_class)
 // and a CATEGORY (Tools & Equipment, IT & Computer Equipment, ... — column erp_items.asset_type).
 // Run asset-management.sql once to add the asset_class column (until then the page still works and shows everything as Fixed Asset).
 // Items tagged with erp_items.asset_type are FIXED ASSETS: they are excluded from
 // Inventory Value / stock reports and shown only here.
-// Old data: Repairs and Maintenance with asset_treatment <> 'CAPITAL' is treated as Non-Capitalized until it is re-classified.
+// Items tagged before the classification existed (no asset_class saved) are treated as Fixed Assets until re-classified.
 // Reads erp_items + erp_stock_ledger. Writes ONLY asset_type / asset_class / asset_treatment (never stock, cost, or transactions).
 // ============================================================
 
 // Who may tag items (edit this list to change). Roles come from localStorage 'ivm_userRole'.
 var FA_EDIT_ROLES = ['warehouse', 'finance'];
-// Who may set an R&M item to CAPITAL (accounting decision). Narrow to ['finance'] if you want accounting only.
+// Who may set the classification (accounting decision). Narrow to ['finance'] if you want accounting only.
 var FA_CAPITAL_ROLES = ['warehouse', 'finance'];
 
 // Classification (manager's request): every asset is one of these two.
@@ -36,8 +36,7 @@ var FA_TYPES = [
   { k: 'MACHINERIES_EQUIPMENT', t: 'Machineries and Equipment (old category)', i: 'bi-gear-wide-connected', c: '#7c3aed', legacy: true },
   { k: 'OFFICE_EQUIPMENT',      t: 'Office Equipment (old category)',          i: 'bi-pc-display',          c: '#0891b2', legacy: true },
   { k: 'OFFICE_FURNITURE',      t: 'Office Furniture (old category)',          i: 'bi-lamp',                c: '#059669', legacy: true },
-  { k: 'OFFICE_FIXTURES',       t: 'Office Fixtures (old category)',            i: 'bi-columns-gap',         c: '#d97706', legacy: true },
-  { k: 'REPAIRS_MAINTENANCE',   t: 'Repairs and Maintenance (old category)',   i: 'bi-wrench-adjustable',   c: '#dc2626', legacy: true }
+  { k: 'OFFICE_FIXTURES',       t: 'Office Fixtures (old category)',            i: 'bi-columns-gap',         c: '#d97706', legacy: true }
 ];
 var FA_BY = {}; FA_TYPES.forEach(function (t) { FA_BY[t.k] = t; });
 var FA_PICK = FA_TYPES.filter(function (t) { return !t.legacy; });
@@ -46,7 +45,7 @@ var FA_PICK = FA_TYPES.filter(function (t) { return !t.legacy; });
 var FA_GUIDE = [
   { k: 'MACHINERY_PRODUCTION',  fx: ['Turret Machine', 'Cutting and Bending Machine'], nc: [] },
   { k: 'TOOLS_EQUIPMENT',       fx: [], nc: ['Portable drills', 'Grinders', 'Torque wrenches', 'Hydraulic crimping tools', 'Multimeters', 'Insulation testers'],
-    note: 'Depends on GEMCOR\'s capitalization threshold (about ₱3,000 — still being confirmed with Finance). Tools with a large amount are Fixed Assets.' },
+    note: 'Depends on GEMCOR\'s capitalization threshold, which Finance has not confirmed yet. For now, whoever encodes the item chooses the classification.' },
   { k: 'IT_COMPUTER_EQUIPMENT', fx: ['Desktop computers', 'Laptops', 'Servers', 'Printers', 'Barcode scanners', 'Touchscreen All-in-One PCs', 'Network equipment'], nc: [] },
   { k: 'FURNITURE_FIXTURES',    fx: ['Office tables', 'Office chairs', 'Filing cabinets', 'Storage cabinets', 'Shelving and racks', 'Window Blinds'], nc: [] },
   { k: 'MATERIAL_HANDLING',     fx: ['Forklifts', 'Industrial trolleys'], nc: ['Pallet trucks', 'Hand pallet jacks', 'Platform carts', 'Hydraulic lift tables'] },
@@ -55,7 +54,7 @@ var FA_GUIDE = [
   { k: 'SAFETY_SECURITY',       fx: ['CCTV systems', 'Fire extinguishers', 'Fire alarm systems', 'Access control systems', 'Emergency equipment'], nc: [] }
 ];
 
-var FA = { items: [], recv: {}, holders: {}, view: [], type: '', cls: '', noClass: false, page: 1, pageSize: 100, timer: null, findTimer: null, loadId: 0, role: '' };
+var FA = { items: [], recv: {}, holders: {}, view: [], type: '', cls: '', old: false, noClass: false, page: 1, pageSize: 100, timer: null, findTimer: null, loadId: 0, role: '' };
 
 function faEsc(s) { return (window.erpEsc ? erpEsc(s) : String(s == null ? '' : s)); }
 function faPeso(n) { return '₱' + Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
@@ -68,19 +67,18 @@ function faToast(msg) {
   try { bootstrap.Toast.getOrCreateInstance(el, { delay: 3500 }).show(); } catch (e) { alert(msg); }
 }
 function faIsActive(it) { return it.is_active !== false; }
-// Classification of an item. If none is saved yet (older tags / asset_class column not created yet):
-// old Repairs and Maintenance that was not CAPITAL was an expense -> Non-Capitalized; everything else was a Fixed Asset.
+// Classification of an item. If none is saved yet (older tags / asset_class column not created yet) it counts as a Fixed Asset.
 function faClassOf(it) {
-  if (it.asset_class === 'FIXED' || it.asset_class === 'NON_CAPITALIZED') return it.asset_class;
-  return (it.asset_type === 'REPAIRS_MAINTENANCE' && it.asset_treatment !== 'CAPITAL') ? 'NON_CAPITALIZED' : 'FIXED';
+  return (it.asset_class === 'FIXED' || it.asset_class === 'NON_CAPITALIZED') ? it.asset_class : 'FIXED';
 }
+// Still on one of the old categories (Tools, Office Equipment, ...) -> should be moved to a new category.
+function faIsOld(it) { var t = FA_BY[it.asset_type]; return !!(t && t.legacy); }
 // Only Fixed Assets count in "Total Fixed Assets".
 function faIsCounted(it) { return faClassOf(it) === 'FIXED'; }
 
 document.addEventListener('DOMContentLoaded', function () {
   FA.role = (localStorage.getItem('ivm_userRole') || '').toLowerCase();
   var opt = function (list, blank) { return '<option value="">' + blank + '</option>' + list.map(function (x) { return '<option value="' + x.k + '">' + faEsc(x.t) + '</option>'; }).join(''); };
-  document.getElementById('faTypeSel').innerHTML = opt(FA_TYPES, 'All Categories');
   document.getElementById('faClassSel').innerHTML = opt(FA_CLASSES, 'All Classifications');
   document.getElementById('faTagType').innerHTML = opt(FA_PICK, '— Select category —');
   document.getElementById('faTagClass').innerHTML = opt(FA_CLASSES, '— Select classification —');
@@ -149,6 +147,7 @@ async function faLoad() {
     var msg = String(e && e.message || e);
     var setup = /asset_type|column|42703|400/i.test(msg);
     document.getElementById('faSummary').className = 'fa-summary warn';
+    document.getElementById('faSummary').style.display = '';
     document.getElementById('faSummary').innerHTML = '<i class="bi bi-exclamation-triangle-fill"></i><div><b>' + (setup ? 'Setup needed' : 'Could not load') + '</b>' +
       '<span class="sub">' + (setup ? 'Run <code>fixed-assets.sql</code> once in the Supabase SQL Editor (it adds the asset_type column), then <code>asset-management.sql</code>, then refresh.' : faEsc(msg)) + '</span></div>';
     body.innerHTML = '<tr><td colspan="12" class="erp-empty text-danger">Could not load assets.</td></tr>';
@@ -183,12 +182,14 @@ function faApply() {
 
   // Per-item aggregates for the period
   FA.items.forEach(function (it) { it._a = faAgg(it, rg.from); });
+  if (FA.old && !FA.items.some(function (it) { return faIsOld(it) && faIsActive(it); })) FA.old = false;   // nothing left to move
 
   faRenderTop(rg);
 
   FA.view = FA.items.filter(function (it) {
     if (FA.type && it.asset_type !== FA.type) return false;
     if (FA.cls && faClassOf(it) !== FA.cls) return false;
+    if (FA.old && !faIsOld(it)) return false;
     if (noHolder && (FA.holders[it.item_code] || []).length) return false;
     if (!showInactive && !faIsActive(it)) return false;
     if (recvOnly && !(it._a.qty > 0)) return false;
@@ -223,33 +224,25 @@ function faRenderTop(rg) {
   document.getElementById('faKpiNonSub').textContent = nc.n + ' item' + plural(nc.n) + ' · not capitalized';
 
   var sum = document.getElementById('faSummary');
+  var oldN = actItems.filter(faIsOld).length;
   if (FA.noClass) {
-    sum.className = 'fa-summary warn';
-    sum.innerHTML = '<i class="bi bi-exclamation-triangle-fill"></i><div><b>Setup needed</b><span class="sub">Run <code>asset-management.sql</code> once in the Supabase SQL Editor to turn on the Fixed / Non-Capitalized classification, then refresh. Until then every asset is shown as a Fixed Asset.</span></div>';
-  } else {
-    sum.innerHTML = actItems.length
-      ? '<i class="bi bi-building-gear"></i><div><b>' + faPeso(fx.val) + '</b> in Fixed Assets acquired (' + rg.label.toLowerCase() + ') across <b>' + fx.n + '</b> item' + plural(fx.n) + '. ' +
-        'Fixed and Non-Capitalized assets are both kept out of the warehouse Inventory Value.<span class="sub">' + faPeso(nc.val) + ' across ' + nc.n + ' Non-Capitalized item' + plural(nc.n) + ' — tracked here, not counted as Fixed Assets.</span></div>'
-      : '<i class="bi bi-info-circle"></i><div><b>No assets registered yet.</b><span class="sub">Choose a Classification and Category when you add an item, or use “Tag Items” to register existing items.</span></div>';
-  }
+    sum.className = 'fa-summary warn'; sum.style.display = '';
+    sum.innerHTML = '<i class="bi bi-exclamation-triangle-fill"></i><div><b>Setup needed.</b> Run <code>asset-management.sql</code> once in the Supabase SQL Editor to turn on Fixed / Non-Capitalized, then refresh. Until then every asset is shown as a Fixed Asset.</div>';
+  } else if (oldN) {
+    sum.className = 'fa-summary'; sum.style.display = '';
+    sum.innerHTML = '<i class="bi bi-info-circle"></i><div><b>' + oldN + ' item' + plural(oldN) + ' still ' + (oldN === 1 ? 'uses' : 'use') + ' an old category.</b> Click the pencil on a row to move ' + (oldN === 1 ? 'it' : 'them') +
+      ' to a new category. <a href="#" onclick="faShowOld(); return false;">' + (FA.old ? 'Show all items' : 'Show only these') + '</a></div>';
+  } else { sum.style.display = 'none'; sum.innerHTML = ''; }
 
-  document.getElementById('faClasses').innerHTML = FA_CLASSES.map(function (c) {
-    var b = cl[c.k];
-    return '<div class="fa-type' + (FA.cls === c.k ? ' on' : '') + '" style="--c:' + c.c + '" onclick="faPickClass(\'' + c.k + '\')">' +
-      '<div class="h"><i class="bi ' + c.i + '"></i>' + faEsc(c.t) + '</div>' +
-      '<div class="v">' + faPeso(b.val) + '</div>' +
-      '<div class="s"><b>' + b.n + '</b> item' + plural(b.n) + ' · on-hand value ' + faPeso(b.oh) + '<br>' + faEsc(c.s) + '</div></div>';
-  }).join('');
-
-  document.getElementById('faTypes').innerHTML = FA_TYPES.filter(function (t) { return !t.legacy || by[t.k].n > 0; }).map(function (t) {
+  // One compact row of category pills (click to filter). Empty categories are hidden unless selected.
+  var pills = '<button type="button" class="fa-pill' + (!FA.type ? ' on' : '') + '" style="--c:#334155" onclick="faPickType(\'\')">All <b>' + actItems.length + '</b></button>';
+  pills += FA_TYPES.filter(function (t) { return by[t.k].n > 0 || FA.type === t.k; }).map(function (t) {
     var b = by[t.k];
-    return '<div class="fa-type' + (FA.type === t.k ? ' on' : '') + '" style="--c:' + t.c + '" onclick="faPickType(\'' + t.k + '\')">' +
-      '<div class="h"><i class="bi ' + t.i + '"></i>' + faEsc(t.t) + '</div>' +
-      '<div class="v">' + faPeso(b.val) + '</div>' +
-      '<div class="s"><b>' + b.n + '</b> item' + plural(b.n) + ' · on-hand value ' + faPeso(b.oh) + '</div>' +
-      '<div class="split"><span class="cap"><b>Fixed</b><br>' + faPeso(b.fv) + ' · ' + b.fn + '</span><span class="exp"><b>Non-Cap.</b><br>' + faPeso(b.nv) + ' · ' + b.nn + '</span></div>' +
-      '</div>';
+    var tip = faPeso(b.val) + ' acquired · ' + b.fn + ' fixed · ' + b.nn + ' non-capitalized';
+    return '<button type="button" class="fa-pill' + (FA.type === t.k ? ' on' : '') + (t.legacy ? ' old' : '') + '" style="--c:' + t.c + '" title="' + faEsc(tip) + '" onclick="faPickType(\'' + t.k + '\')">' +
+      '<i class="bi ' + t.i + '"></i>' + faEsc(t.t) + ' <b>' + b.n + '</b></button>';
   }).join('');
+  document.getElementById('faTypes').innerHTML = pills;
 }
 
 // Reference guide (from the manager's Excel) shown under "How is this calculated?"
@@ -263,12 +256,12 @@ function faRenderGuide() {
   }).join('');
 }
 
-function faPickType(k) { FA.type = (FA.type === k ? '' : k); document.getElementById('faTypeSel').value = FA.type; faApply(); }
+function faPickType(k) { FA.type = (FA.type === k ? '' : k); faApply(); }
+function faShowOld() { FA.old = !FA.old; if (FA.old) FA.type = ''; faApply(); }
 function faPickClass(k) { FA.cls = (FA.cls === k ? '' : k); document.getElementById('faClassSel').value = FA.cls; faApply(); }
 function faSetClassFromSelect() { FA.cls = document.getElementById('faClassSel').value; faApply(); }
-function faSetTypeFromSelect() { FA.type = document.getElementById('faTypeSel').value; faApply(); }
 function faOnSearch() { clearTimeout(FA.timer); FA.timer = setTimeout(faApply, 150); }
-function faClear() { document.getElementById('faSearch').value = ''; document.getElementById('faRecvOnly').checked = false; document.getElementById('faShowInactive').checked = false; if (document.getElementById('faNoHolder')) document.getElementById('faNoHolder').checked = false; FA.type = ''; FA.cls = ''; document.getElementById('faTypeSel').value = ''; document.getElementById('faClassSel').value = ''; faApply(); }
+function faClear() { document.getElementById('faSearch').value = ''; document.getElementById('faRecvOnly').checked = false; document.getElementById('faShowInactive').checked = false; if (document.getElementById('faNoHolder')) document.getElementById('faNoHolder').checked = false; FA.type = ''; FA.cls = ''; FA.old = false; document.getElementById('faClassSel').value = ''; faApply(); }
 
 function faHolderTxt(it) { return (FA.holders[it.item_code] || []).map(function (h) { return h.name + ' AF' + h.af + ' ' + h.sn; }).join(' '); }
 function faHolderCell(it) {

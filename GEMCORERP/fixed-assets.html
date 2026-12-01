@@ -88,27 +88,15 @@
       <div class="kpi-sub" id="faPeriodSub">Acquisitions by MRR date</div></div></div>
   </div>
 
-  <!-- CLASSIFICATION CARDS -->
-  <div class="erp-card fa-card">
-    <div class="fa-card-h"><b>By classification</b> <span class="text-muted small">— click a card to filter the list below</span></div>
-    <div class="fa-classes" id="faClasses"></div>
-  </div>
-
-  <!-- CATEGORY CARDS -->
-  <div class="erp-card fa-card">
-    <div class="fa-card-h"><b>By category</b> <span class="text-muted small">— click a card to filter the list below</span></div>
-    <div class="fa-types" id="faTypes"></div>
-  </div>
-
   <!-- FILTERS -->
-  <div class="erp-card erp-filters-card" style="padding:16px 18px;margin-bottom:20px;">
+  <div class="erp-card erp-filters-card" style="padding:14px 18px;margin-bottom:16px;">
+    <div class="fa-pills" id="faTypes"></div>
     <div class="erp-filters-row">
       <div class="erp-search-wrap">
         <i class="bi bi-search"></i>
         <input type="text" id="faSearch" class="erp-search" placeholder="Search item code or description..." oninput="faOnSearch()">
       </div>
       <select id="faClassSel" class="erp-select" onchange="faSetClassFromSelect()"><option value="">All Classifications</option></select>
-      <select id="faTypeSel" class="erp-select" onchange="faSetTypeFromSelect()"><option value="">All Categories</option></select>
       <button class="erp-btn-clear" onclick="faClear()"><i class="bi bi-x-lg"></i> Clear</button>
       <button class="erp-btn-outline-dark" onclick="faExport()"><i class="bi bi-file-earmark-excel"></i> Export CSV</button>
     </div>
