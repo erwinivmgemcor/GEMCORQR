@@ -1,0 +1,59 @@
+/* GEMCOR ERP — Hot Dipped Monitoring (scoped to #hd-page) */
+:root { --hd-ink:#0f172a; --hd-muted:#64748b; --hd-line:#e5eaf2; }
+#hd-page .erp-kpi-card { position:relative; overflow:hidden; border:1px solid var(--hd-line); border-radius:16px; background:#fff;
+  box-shadow:0 1px 2px rgba(15,23,42,.04),0 8px 24px -12px rgba(30,58,95,.18); }
+#hd-page .erp-kpi-card::before { content:""; position:absolute; left:0; top:0; bottom:0; width:5px; background:#2563eb; }
+#hd-page .erp-kpi-card.kpi-green::before { background:#059669; }
+#hd-page .erp-kpi-card.kpi-amber::before { background:#f59e0b; }
+#hd-page .erp-kpi-card.kpi-red::before   { background:#dc2626; }
+#hd-page .erp-kpi-card .kpi-value { font-size:1.6rem; font-weight:800; letter-spacing:-.02em; color:var(--hd-ink); }
+#hd-page .erp-kpi-card .kpi-label { font-weight:700; letter-spacing:.06em; }
+.hd-kpis { grid-template-columns:repeat(4,1fr) !important; margin-bottom:14px; }
+@media (max-width:900px) { .hd-kpis { grid-template-columns:repeat(2,1fr) !important; } }
+.hd-head-actions { align-self:flex-end; }
+
+/* PT → AR → TR flow */
+.hd-flow { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:0 0 14px; font-size:.82rem; color:var(--hd-muted); }
+.hd-step { display:inline-flex; flex-direction:column; padding:6px 12px; border:1px solid var(--hd-line); border-radius:10px; background:#fff; line-height:1.25; color:#1e293b; }
+.hd-step b { color:#1d4ed8; } .hd-step small { color:var(--hd-muted); font-size:.72rem; }
+
+.hd-summary { display:flex; align-items:center; gap:12px; margin-bottom:14px; padding:9px 16px; border-radius:12px; background:#fff;
+  border:1px solid var(--hd-line); border-left:5px solid #2563eb; font-size:.88rem; line-height:1.45; color:#1e293b; }
+.hd-summary i { font-size:1.2rem; color:#2563eb; } .hd-summary.warn { border-left-color:#f59e0b; background:#fffdf7; } .hd-summary.warn i { color:#d97706; }
+
+.hd-pills { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px; }
+.hd-pill { --c:#2563eb; display:inline-flex; align-items:center; gap:6px; padding:4px 12px; border-radius:99px; font-size:.78rem; font-weight:600;
+  color:var(--c); background:#fff; border:1px solid var(--c); cursor:pointer; line-height:1.3; transition:background .12s,color .12s; }
+.hd-pill b { font-weight:800; opacity:.85; } .hd-pill:hover { background:#f1f5f9; }
+.hd-pill.on { background:var(--c); color:#fff; } .hd-pill.on:hover { background:var(--c); }
+
+.hd-tabs { display:inline-flex; gap:4px; background:#f1f5f9; padding:3px; border-radius:10px; }
+.hd-tab { border:0; background:transparent; padding:5px 14px; border-radius:8px; font-size:.82rem; font-weight:600; color:#475569; cursor:pointer; }
+.hd-tab.on { background:#fff; color:#1d4ed8; box-shadow:0 1px 3px rgba(15,23,42,.12); }
+
+.hd-table tbody tr:hover { background:#f8fafc; }
+.hd-table td, .hd-sub td { vertical-align:middle; }
+.hd-sof.open { background:#f8fafc; } .hd-detail > td { background:#f8fafc; padding:6px 12px 14px !important; }
+.hd-sub { margin:0; } .hd-sub thead th { font-size:.7rem; }
+.hd-done td { opacity:.72; } .hd-done td:last-child { opacity:1; }
+.hd-desc { min-width:210px; } .hd-cl { max-width:170px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.hd-caret { border:0; background:transparent; color:#475569; width:26px; height:26px; border-radius:6px; } .hd-caret:hover { background:#e2e8f0; }
+.hd-badge { display:inline-block; padding:2px 10px; border-radius:99px; font-size:.72rem; font-weight:700; color:#fff; background:var(--c,#64748b); white-space:nowrap; }
+.hd-bar { height:7px; background:#e2e8f0; border-radius:99px; overflow:hidden; } .hd-bar i { display:block; height:100%; background:#059669; border-radius:99px; }
+.hd-age { display:inline-block; padding:1px 8px; border-radius:99px; font-size:.74rem; font-weight:700; }
+.hd-age.ok { background:#f1f5f9; color:#334155; } .hd-age.warn { background:#fef3c7; color:#92400e; } .hd-age.late { background:#fee2e2; color:#991b1b; } .hd-age.done { background:#dcfce7; color:#166534; }
+.hd-chip { display:inline-flex; align-items:center; gap:4px; margin:2px 4px 2px 0; padding:2px 8px; border-radius:99px; background:#eff6ff; color:#1e40af; font-size:.72rem; font-weight:600; white-space:nowrap; }
+.hd-x { border:0; background:transparent; color:#1e40af; padding:0; line-height:1; font-size:1rem; } .hd-x:hover { color:#dc2626; }
+.hd-pt { font-weight:600; color:#7c3aed; font-size:.8rem; white-space:nowrap; }
+.hd-edit { border:0; background:transparent; color:#64748b; padding:0 2px; } .hd-edit:hover { color:#1d4ed8; }
+.hd-over { display:inline-block; width:16px; height:16px; line-height:16px; text-align:center; border-radius:50%; background:#dc2626; color:#fff; font-size:.7rem; font-weight:800; }
+.hd-sel { font-size:.78rem; padding:2px 6px; border:1px solid var(--hd-line); border-radius:8px; background:#fff; }
+.hd-cust { font-size:.74rem; font-weight:700; padding:2px 9px; border-radius:99px; } .hd-cust.served { background:#dcfce7; color:#166534; } .hd-cust.unserved { background:#fee2e2; color:#991b1b; }
+.hd-act { white-space:nowrap; font-size:.76rem; padding:3px 9px; }
+.hd-trs { min-width:150px; }
+.hd-pager { padding:10px 14px; text-align:center; }
+.hd-note { margin:16px 0 20px; padding:12px 16px; background:#fff; border:1px solid var(--hd-line); border-radius:12px; font-size:.85rem; color:#334155; }
+.hd-note ul { margin:10px 0 0; padding-left:20px; } .hd-note li { margin-bottom:6px; }
+
+.hd-ret-wrap { max-height:46vh; border:1px solid var(--hd-line); border-radius:10px; }
+.hd-qty { text-align:right; } .hd-picked { background:#f0fdf4; }

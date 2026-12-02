@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GEMCOR ERP — Hot Dipped Monitoring</title>
+
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1e3a5f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="erp-design-system.css">
+<link rel="stylesheet" href="erp-styles.css">
+<link rel="stylesheet" href="erp-nav.css">
+<link rel="stylesheet" href="erp-notif.css">
+<link rel="stylesheet" href="hot-dipped.css">
+
+<script src="erp-theme.js"></script>
+<script src="erp-guard.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<script defer src="erp-config.js"></script>
+<script defer src="erp-supabase.js"></script>
+<script defer src="erp-nav.js"></script>
+<script defer src="hot-dipped.js"></script>
+<script defer src="notif-alerts.js"></script>
+<script defer src="notifications.js"></script>
+<script defer src="js/update.js"></script>
+</head>
+<body>
+
+<nav class="erp-topbar">
+  <div class="erp-topbar-left">
+    <img src="../gemcor-logo.png" alt="GEMCOR" class="erp-logo" onerror="this.style.display='none'">
+    <div>
+      <div class="erp-brand">GEMCOR ERP</div>
+      <div class="erp-brand-sub">Hot Dipped Monitoring <span class="badge-live">LIVE</span></div>
+    </div>
+  </div>
+  <div id="erpNavBar"></div>
+  <div class="erp-topbar-right">
+    <div class="erp-health" id="erpHealthBadge">
+      <span class="dot dot-pending"></span>
+      <span id="erpHealthText">Checking...</span>
+    </div>
+    <button class="erp-btn-icon" onclick="hdLoad()" title="Refresh"><i class="bi bi-arrow-clockwise"></i></button>
+    <a href="stock-monitor.html" class="erp-btn-outline"><i class="bi bi-arrow-left"></i> <span>Stock Monitor</span></a>
+  </div>
+</nav>
+
+<div class="erp-container" id="hd-page">
+
+  <div class="erp-page-header">
+    <div>
+      <div class="erp-page-title"><i class="bi bi-fire"></i><span>Hot Dipped Monitoring</span></div>
+      <div class="erp-breadcrumb">
+        <a href="stock-monitor.html">Home</a><i class="bi bi-chevron-right"></i><span>Hot Dipped Monitoring</span>
+      </div>
+    </div>
+    <div class="hd-head-actions">
+      <button class="btn btn-primary" id="hdReturnBtn" onclick="hdOpenReturn('', '')" style="display:none"><i class="bi bi-box-arrow-in-down"></i> Record Return (TR)</button>
+    </div>
+  </div>
+
+  <!-- HOW IT FLOWS -->
+  <div class="hd-flow">
+    <span class="hd-step"><b>PT No.</b> Production Transfer<small>received from Production</small></span>
+    <i class="bi bi-arrow-right"></i>
+    <span class="hd-step"><b>AR No.</b> Acknowledgement Receipt<small>released to the supplier</small></span>
+    <i class="bi bi-arrow-right"></i>
+    <span class="hd-step"><b>TR No.</b> Transmittal<small>returned by the supplier</small></span>
+  </div>
+
+  <div class="hd-summary" id="hdSummary" style="display:none"></div>
+
+  <!-- KPIs -->
+  <div class="erp-kpi-row hd-kpis">
+    <div class="erp-kpi-card kpi-amber"><div class="kpi-icon"><i class="bi bi-hourglass-split"></i></div><div class="kpi-content">
+      <div class="kpi-label">Pending at Supplier</div><div class="kpi-value" id="hdKpiPending">—</div><div class="kpi-sub" id="hdKpiPendingSub">&nbsp;</div></div></div>
+    <div class="erp-kpi-card kpi-blue"><div class="kpi-icon"><i class="bi bi-box-arrow-up-right"></i></div><div class="kpi-content">
+      <div class="kpi-label">Sent to Supplier</div><div class="kpi-value" id="hdKpiSent">—</div><div class="kpi-sub" id="hdKpiSentSub">&nbsp;</div></div></div>
+    <div class="erp-kpi-card kpi-green"><div class="kpi-icon"><i class="bi bi-box-arrow-in-down"></i></div><div class="kpi-content">
+      <div class="kpi-label">Returned</div><div class="kpi-value" id="hdKpiRet">—</div><div class="kpi-sub" id="hdKpiRetSub">&nbsp;</div></div></div>
+    <div class="erp-kpi-card kpi-red"><div class="kpi-icon"><i class="bi bi-clock-history"></i></div><div class="kpi-content">
+      <div class="kpi-label">Oldest Pending</div><div class="kpi-value" id="hdKpiOld">—</div><div class="kpi-sub" id="hdKpiOldSub">&nbsp;</div></div></div>
+  </div>
+
+  <!-- FILTERS -->
+  <div class="erp-card erp-filters-card" style="padding:14px 18px;margin-bottom:16px;">
+    <div class="hd-pills" id="hdPills"></div>
+    <div class="erp-filters-row">
+      <div class="erp-search-wrap">
+        <i class="bi bi-search"></i>
+        <input type="text" id="hdSearch" class="erp-search" placeholder="Search SOF, client, AR, PT, TR or item..." oninput="hdOnSearch()">
+      </div>
+      <select id="hdSupplier" class="erp-select" onchange="hdSetSupplier()"><option value="">All suppliers</option></select>
+      <button class="erp-btn-clear" onclick="hdClear()"><i class="bi bi-x-lg"></i> Clear</button>
+      <button class="erp-btn-outline-dark" onclick="hdExport()"><i class="bi bi-file-earmark-excel"></i> Export CSV</button>
+    </div>
+  </div>
+
+  <!-- TABLE -->
+  <div class="erp-card erp-table-card">
+    <div class="erp-table-header">
+      <div class="hd-tabs">
+        <button type="button" id="hdTabSof" class="hd-tab on" onclick="hdSetView('sof')"><i class="bi bi-folder2-open"></i> By SOF</button>
+        <button type="button" id="hdTabItem" class="hd-tab" onclick="hdSetView('item')"><i class="bi bi-list-ul"></i> Item Tracker</button>
+      </div>
+      <span class="erp-badge" id="hdCount">0</span>
+    </div>
+
+    <div class="erp-table-wrap" id="hdSofWrap" style="max-height:68vh;">
+      <table class="erp-table hd-table" style="font-size:0.85rem;">
+        <thead><tr>
+          <th style="width:34px"></th><th>SOF No.</th><th>Client</th><th>Supplier</th>
+          <th class="text-end">Sent</th><th class="text-end">Returned</th><th class="text-end">Pending</th>
+          <th style="width:110px">Progress</th><th>Oldest</th><th>Customer</th><th>Status</th><th></th>
+        </tr></thead>
+        <tbody id="hdSofBody"><tr><td colspan="12" class="erp-empty"><div class="erp-spinner"></div><div class="mt-2">Loading…</div></td></tr></tbody>
+      </table>
+    </div>
+
+    <div class="erp-table-wrap" id="hdItemWrap" style="max-height:68vh;display:none">
+      <table class="erp-table hd-table" style="font-size:0.85rem;">
+        <thead><tr>
+          <th>SOF / Client</th><th>AR No.</th><th>PT No.</th><th>Item Description</th><th>Supplier</th><th class="text-end">Sent</th><th>Date Delivered</th>
+          <th class="text-end">Returned</th><th class="text-end">Pending</th><th>Days</th><th>Returns (TR)</th><th>Status</th><th></th>
+        </tr></thead>
+        <tbody id="hdItemBody"></tbody>
+      </table>
+    </div>
+    <div class="hd-pager" id="hdPager"></div>
+  </div>
+
+  <details class="hd-note">
+    <summary><i class="bi bi-info-circle me-1"></i><b>How does this work?</b></summary>
+    <ul>
+      <li><b>Nothing to encode twice.</b> When an AR is created with the Purpose <b>HOT DIPPED</b>, its items appear here automatically — supplier (TO), quantity, SOF, client, and the date delivered (the AR date).</li>
+      <li><b>When the supplier returns the items</b>, click <b>Record Return</b>, enter the <b>TR No.</b> and the date received, then the quantity returned for each item. Partial returns are fine — record the rest on the next TR.</li>
+      <li><b>Status:</b> <b>Pending Return</b> = nothing back yet · <b>Partial Return</b> = some quantity back · <b>Completed</b> = everything back.</li>
+      <li><b>Days</b> counts from the date delivered to the supplier. It turns amber after 14 days and red after 21 days while items are still pending. For completed items it shows the turnaround.</li>
+      <li><b>PT No.</b> (Production Transfer) is added per AR with the small pencil/plus button. <b>Customer</b> (Served / Unserved) is set per SOF.</li>
+      <li>Wrong entry? Click the <b>×</b> on the TR chip to void it. The item goes back to Pending and the entry stays in history.</li>
+      <li>This page is monitoring only — it never changes stock, cost, or the AR itself.</li>
+    </ul>
+  </details>
+
+  <div class="erp-footer">
+    <div>GEMCOR ERP — Hot Dipped Monitoring v1.0.0</div>
+    <div>Source: AR with Purpose “Hot Dipped” · returns are recorded here</div>
+  </div>
+</div>
+
+<!-- RECORD RETURN MODAL -->
+<div class="modal fade" id="hdRetModal" tabindex="-1">
+  <div class="modal-dialog modal-xl modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi bi-box-arrow-in-down me-2"></i>Record Return from Supplier</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row g-2 mb-3">
+          <div class="col-md-3"><label class="form-label small fw-bold" for="hdRetTr">TR No. (Transmittal) <span class="text-danger">*</span></label><input type="text" id="hdRetTr" class="form-control" maxlength="40" autocomplete="off"></div>
+          <div class="col-md-3"><label class="form-label small fw-bold" for="hdRetDate">Date Received <span class="text-danger">*</span></label><input type="date" id="hdRetDate" class="form-control"></div>
+          <div class="col-md-3"><label class="form-label small fw-bold" for="hdRetSupplier">Supplier</label><select id="hdRetSupplier" class="form-select" onchange="hdRetSupplierChanged()"></select></div>
+          <div class="col-md-3"><label class="form-label small fw-bold" for="hdRetSof">SOF</label><select id="hdRetSof" class="form-select" onchange="hdRetSofChanged()"></select></div>
+        </div>
+        <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+          <input type="text" id="hdRetSearch" class="form-control form-control-sm" style="max-width:300px" placeholder="Filter items…" oninput="hdRetSearchChanged()">
+          <button class="btn btn-sm btn-outline-secondary" onclick="hdRetFillAll()"><i class="bi bi-check2-all"></i> Fill all pending</button>
+          <button class="btn btn-sm btn-light" onclick="hdRetClearAll()">Clear quantities</button>
+          <span class="small ms-auto" id="hdRetInfo"></span>
+        </div>
+        <div class="erp-table-wrap hd-ret-wrap">
+          <table class="erp-table hd-sub" style="font-size:.85rem">
+            <thead><tr><th>SOF</th><th>AR No.</th><th>Item Description</th><th class="text-end">Sent</th><th class="text-end">Returned</th><th class="text-end">Pending</th><th style="width:120px">Qty returned now</th></tr></thead>
+            <tbody id="hdRetBody"></tbody>
+          </table>
+        </div>
+        <div class="mt-3"><label class="form-label small fw-bold" for="hdRetNotes">Remarks <span class="text-muted fw-normal">(optional)</span></label><input type="text" id="hdRetNotes" class="form-control" maxlength="200" placeholder="e.g. 2 pcs rejected, to be re-dipped"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+        <button class="btn btn-primary" id="hdRetSaveBtn" onclick="hdRetSave()"><i class="bi bi-check2"></i> Save Return</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- PT MODAL -->
+<div class="modal fade" id="hdPtModal" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title"><i class="bi bi-arrow-left-right me-2"></i>PT No. (Production Transfer)</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body">
+        <div class="small mb-3" id="hdPtInfo"></div>
+        <label class="form-label small fw-bold" for="hdPtNo">PT No.</label><input type="text" id="hdPtNo" class="form-control mb-3" maxlength="80" autocomplete="off">
+        <label class="form-label small fw-bold" for="hdPtDate">PT Date <span class="text-muted fw-normal">(date received from Production)</span></label><input type="date" id="hdPtDate" class="form-control">
+      </div>
+      <div class="modal-footer"><button class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary" onclick="hdPtSave()"><i class="bi bi-check2"></i> Save</button></div>
+    </div>
+  </div>
+</div>
+
+<!-- VOID MODAL -->
+<div class="modal fade" id="hdVoidModal" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title"><i class="bi bi-x-circle me-2"></i>Void Return Entry</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body">
+        <div class="mb-3" id="hdVoidInfo"></div>
+        <label class="form-label small fw-bold" for="hdVoidReason">Reason <span class="text-danger">*</span></label><input type="text" id="hdVoidReason" class="form-control" maxlength="200" autocomplete="off">
+      </div>
+      <div class="modal-footer"><button class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-danger" onclick="hdVoidGo()"><i class="bi bi-x-circle"></i> Void Entry</button></div>
+    </div>
+  </div>
+</div>
+
+<div class="toast-container position-fixed bottom-0 end-0 p-3">
+  <div id="erpToast" class="toast erp-toast"><div class="toast-body" id="erpToastBody">Message</div></div>
+</div>
+
+</body>
+</html>

@@ -254,6 +254,13 @@
           roles: ['warehouse', 'management', 'dev']
         },
         {
+          id: 'hot-dipped',
+          label: 'Hot Dipped Monitoring',
+          icon: 'bi-fire',
+          href: 'hot-dipped.html',
+          roles: ['warehouse', 'management', 'dev']
+        },
+        {
           id: 'scrap-monitor',
           label: 'Scrap Monitoring',
           icon: 'bi-recycle',
@@ -406,6 +413,7 @@
     'fixed-assets': 'Asset Management',
     'capex': 'CAPEX & Accountability',
     'ar-form': 'AR (Acknowledgement Receipt)',
+    'hot-dipped': 'Hot Dipped Monitoring',
     'scrap-monitor': 'Scrap Monitoring',
     'usage-entry': 'Usage Entry',
     'process-history': 'Process History',

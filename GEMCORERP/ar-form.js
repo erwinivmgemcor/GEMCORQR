@@ -181,13 +181,17 @@ function arOpenForm(id) {
     var isX = f.key.indexOf('x_') === 0, v = r ? (isX ? (r.extra || {})[f.key] : r[f.key]) : '';
     var list = f.key === 'to_name' ? ' list="arToList"' : f.key === 'client_name' ? ' list="arClientList"' : '';
     html += '<div class="' + arColFor(f.span) + '"><label class="form-label small fw-bold" for="arF_' + arEsc(f.key) + '">' + arEsc(String(f.label).replace(/:\s*$/, '')) + '</label>' +
-      (f.key === 'purpose' ? '<input type="text" class="form-control" id="arF_' + arEsc(f.key) + '" data-key="' + arEsc(f.key) + '" maxlength="300" value="' + arEsc(v || '') + '">' :
+      (f.key === 'purpose' ? '<input type="text" class="form-control" id="arF_' + arEsc(f.key) + '" data-key="' + arEsc(f.key) + '" maxlength="300" list="arPurposeList" autocomplete="off" value="' + arEsc(v || '') + '">' +
+          '<div class="form-text"><i class="bi bi-fire"></i> Choose <b>HOT DIPPED</b> to track this AR in Hot Dipped Monitoring.</div>' :
         '<input type="text" class="form-control" id="arF_' + arEsc(f.key) + '" data-key="' + arEsc(f.key) + '" maxlength="200"' + list + ' autocomplete="off" value="' + arEsc(v || '') + '"' +
           (f.key === 'jo_no' ? ' oninput="arJoTyped()" onchange="arJoLookup()" onkeydown="if(event.key===\'Enter\'){event.preventDefault();arJoLookup();}"' : (f.key === 'sof_no' || f.key === 'client_name') ? ' oninput="this.dataset.auto=\'\'"' : '') + '>') +
       (f.key === 'jo_no' ? '<div class="form-text ar-jo-hint" id="arJoHint"></div>' : '') + '</div>';
   });
   var uniq = function (k) { var s = {}; AR.forms.forEach(function (f) { if (f[k]) s[f[k]] = 1; }); return Object.keys(s).sort().map(function (x) { return '<option value="' + arEsc(x) + '">'; }).join(''); };
   html += '<datalist id="arToList">' + uniq('to_name') + '</datalist><datalist id="arClientList">' + uniq('client_name') + '</datalist>';
+  // Purpose suggestions: HOT DIPPED first (it feeds Hot Dipped Monitoring), then the other purposes already used
+  var purposes = {}; AR.forms.forEach(function (f) { var p = arNorm(f.purpose); if (p && !/hot[\s\-_.]*dip|\bhdg\b/i.test(p)) purposes[p] = 1; });
+  html += '<datalist id="arPurposeList"><option value="HOT DIPPED">' + Object.keys(purposes).sort().map(function (x) { return '<option value="' + arEsc(x) + '">'; }).join('') + '</datalist>';
   arId('arHead').innerHTML = html;
   // signatures
   var sg = '';
@@ -389,7 +393,7 @@ async function arSave(andPrint) {
     if (res && res[0] && !res.id) res = res[0];
     var id = res && res.id, no = res && res.ar_no; if (!id) throw new Error('No id returned');
     arModal('arModal', false);
-    arToast('✅ ' + (a ? 'AR ' + no + ' updated' : 'AR ' + no + ' saved'));
+    arToast('✅ ' + (a ? 'AR ' + no + ' updated' : 'AR ' + no + ' saved') + (/hot[\s\-_.]*dip|\bhdg\b/i.test(head.purpose || '') ? ' · tracked in Hot Dipped Monitoring' : ''));
     await arLoad();
     if (andPrint) { var saved = arFindForm(id); if (saved) arPrintRec(saved, null); }
   } catch (e) { console.error('[AR] save', e); arToast('Failed: ' + arErr(e)); }
