@@ -61,7 +61,7 @@
       </div>
     </div>
     <div class="hd-head-actions">
-      <button class="btn btn-primary" id="hdReturnBtn" onclick="hdOpenReturn('', '')" style="display:none"><i class="bi bi-box-arrow-in-down"></i> Record Return (TR)</button>
+      <button class="btn btn-primary" id="hdReturnBtn" onclick="hdOpenReturn('', '')" style="display:none"><i class="bi bi-box-arrow-in-down"></i> Record Return (DR)</button>
     </div>
   </div>
 
@@ -71,7 +71,7 @@
     <i class="bi bi-arrow-right"></i>
     <span class="hd-step"><b>AR No.</b> Acknowledgement Receipt<small>released to the supplier</small></span>
     <i class="bi bi-arrow-right"></i>
-    <span class="hd-step"><b>TR No.</b> Transmittal<small>returned by the supplier</small></span>
+    <span class="hd-step"><b>DR No.</b> Delivery Receipt<small>returned by the supplier</small></span>
   </div>
 
   <div class="hd-summary" id="hdSummary" style="display:none"></div>
@@ -94,7 +94,7 @@
     <div class="erp-filters-row">
       <div class="erp-search-wrap">
         <i class="bi bi-search"></i>
-        <input type="text" id="hdSearch" class="erp-search" placeholder="Search SOF, client, AR, PT, TR or item..." oninput="hdOnSearch()">
+        <input type="text" id="hdSearch" class="erp-search" placeholder="Search SOF, client, AR, PT, DR or item..." oninput="hdOnSearch()">
       </div>
       <select id="hdSupplier" class="erp-select" onchange="hdSetSupplier()"><option value="">All suppliers</option></select>
       <button class="erp-btn-clear" onclick="hdClear()"><i class="bi bi-x-lg"></i> Clear</button>
@@ -115,11 +115,13 @@
     <div class="erp-table-wrap" id="hdSofWrap" style="max-height:68vh;">
       <table class="erp-table hd-table" style="font-size:0.85rem;">
         <thead><tr>
-          <th style="width:34px"></th><th>SOF No.</th><th>Client</th><th>Supplier</th>
+          <th style="width:34px"></th><th>SOF No.</th><th>Client</th><th>Supplier</th><th>AR No.</th>
+          <th title="Date the items were delivered to the supplier (AR date)">Date Delivered</th>
           <th class="text-end">Sent</th><th class="text-end">Returned</th><th class="text-end">Pending</th>
-          <th style="width:110px">Progress</th><th>Oldest</th><th>Customer</th><th>Status</th><th></th>
+          <th style="width:100px">Progress</th><th title="Days the oldest pending item has been at the supplier">Oldest</th>
+          <th title="Date of the latest delivery (DR) received from the supplier">Last Received</th><th>Status</th><th></th>
         </tr></thead>
-        <tbody id="hdSofBody"><tr><td colspan="12" class="erp-empty"><div class="erp-spinner"></div><div class="mt-2">Loading…</div></td></tr></tbody>
+        <tbody id="hdSofBody"><tr><td colspan="14" class="erp-empty"><div class="erp-spinner"></div><div class="mt-2">Loading…</div></td></tr></tbody>
       </table>
     </div>
 
@@ -127,7 +129,7 @@
       <table class="erp-table hd-table" style="font-size:0.85rem;">
         <thead><tr>
           <th>SOF / Client</th><th>AR No.</th><th>PT No.</th><th>Item Description</th><th>Supplier</th><th class="text-end">Sent</th><th>Date Delivered</th>
-          <th class="text-end">Returned</th><th class="text-end">Pending</th><th>Days</th><th>Returns (TR)</th><th>Status</th><th></th>
+          <th class="text-end">Returned</th><th class="text-end">Pending</th><th>Days</th><th>Returns (DR)</th><th>Status</th><th></th>
         </tr></thead>
         <tbody id="hdItemBody"></tbody>
       </table>
@@ -139,18 +141,19 @@
     <summary><i class="bi bi-info-circle me-1"></i><b>How does this work?</b></summary>
     <ul>
       <li><b>Nothing to encode twice.</b> When an AR is created with the Purpose <b>HOT DIPPED</b>, its items appear here automatically — supplier (TO), quantity, SOF, client, and the date delivered (the AR date).</li>
-      <li><b>When the supplier returns the items</b>, click <b>Record Return</b>, enter the <b>TR No.</b> and the date received, then the quantity returned for each item. Partial returns are fine — record the rest on the next TR.</li>
+      <li><b>When the supplier returns the items</b>, click <b>Record Return</b>, enter the <b>DR No.</b> (Delivery Receipt from the supplier) and the date received, then the quantity returned for each item. Partial returns are fine — record the rest on the next DR.</li>
+      <li><b>Click any row</b> to see its details and actions: record a return, <b>edit</b> or <b>void</b> a DR, and add or edit the PT No.</li>
       <li><b>Status:</b> <b>Pending Return</b> = nothing back yet · <b>Partial Return</b> = some quantity back · <b>Completed</b> = everything back.</li>
       <li><b>Days</b> counts from the date delivered to the supplier. It turns amber after 14 days and red after 21 days while items are still pending. For completed items it shows the turnaround.</li>
-      <li><b>PT No.</b> (Production Transfer) is added per AR with the small pencil/plus button. <b>Customer</b> (Served / Unserved) is set per SOF.</li>
-      <li>Wrong entry? Click the <b>×</b> on the TR chip to void it. The item goes back to Pending and the entry stays in history.</li>
+      <li><b>PT No.</b> (Production Transfer) is added per AR with the small pencil/plus button, or from the row panel.</li>
+      <li>Wrong entry? Click the row and choose <b>Edit</b> (fix the DR No., date or quantity) or <b>Void</b>. A voided item goes back to Pending and the entry stays in history.</li>
       <li>This page is monitoring only — it never changes stock, cost, or the AR itself.</li>
     </ul>
   </details>
 
   <div class="erp-footer">
-    <div>GEMCOR ERP — Hot Dipped Monitoring v1.0.0</div>
-    <div>Source: AR with Purpose “Hot Dipped” · returns are recorded here</div>
+    <div>GEMCOR ERP — Hot Dipped Monitoring v1.1.0</div>
+    <div>Source: AR with Purpose “Hot Dipped” · deliveries (DR) are recorded here</div>
   </div>
 </div>
 
@@ -159,12 +162,12 @@
   <div class="modal-dialog modal-xl modal-dialog-scrollable">
     <div class="modal-content">
       <div class="modal-header">
-        <h5 class="modal-title"><i class="bi bi-box-arrow-in-down me-2"></i>Record Return from Supplier</h5>
+        <h5 class="modal-title"><i class="bi bi-box-arrow-in-down me-2"></i>Record Delivery from Supplier (DR)</h5>
         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
       </div>
       <div class="modal-body">
         <div class="row g-2 mb-3">
-          <div class="col-md-3"><label class="form-label small fw-bold" for="hdRetTr">TR No. (Transmittal) <span class="text-danger">*</span></label><input type="text" id="hdRetTr" class="form-control" maxlength="40" autocomplete="off"></div>
+          <div class="col-md-3"><label class="form-label small fw-bold" for="hdRetDr">DR No. (Delivery Receipt) <span class="text-danger">*</span></label><input type="text" id="hdRetDr" class="form-control" maxlength="40" autocomplete="off"></div>
           <div class="col-md-3"><label class="form-label small fw-bold" for="hdRetDate">Date Received <span class="text-danger">*</span></label><input type="date" id="hdRetDate" class="form-control"></div>
           <div class="col-md-3"><label class="form-label small fw-bold" for="hdRetSupplier">Supplier</label><select id="hdRetSupplier" class="form-select" onchange="hdRetSupplierChanged()"></select></div>
           <div class="col-md-3"><label class="form-label small fw-bold" for="hdRetSof">SOF</label><select id="hdRetSof" class="form-select" onchange="hdRetSofChanged()"></select></div>
@@ -191,6 +194,36 @@
   </div>
 </div>
 
+<!-- ROW PANEL (click any row) -->
+<div class="modal fade" id="hdActModal" tabindex="-1">
+  <div class="modal-dialog modal-xl modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title"><i class="bi bi-fire me-2"></i><span id="hdActTitle"></span></h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body" id="hdActBody"></div>
+      <div class="modal-footer justify-content-between"><div id="hdActFoot"></div><button class="btn btn-light" data-bs-dismiss="modal">Close</button></div>
+    </div>
+  </div>
+</div>
+
+<!-- EDIT DR MODAL -->
+<div class="modal fade" id="hdEditModal" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title"><i class="bi bi-pencil-square me-2"></i>Edit DR</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body">
+        <div class="small mb-3" id="hdEdInfo"></div>
+        <div class="row g-2">
+          <div class="col-md-6"><label class="form-label small fw-bold" for="hdEdDr">DR No. <span class="text-danger">*</span></label><input type="text" id="hdEdDr" class="form-control" maxlength="40" autocomplete="off"></div>
+          <div class="col-md-6"><label class="form-label small fw-bold" for="hdEdDate">Date Received <span class="text-danger">*</span></label><input type="date" id="hdEdDate" class="form-control"></div>
+          <div class="col-md-6" id="hdEdQtyWrap"><label class="form-label small fw-bold" for="hdEdQty">Qty returned</label><input type="number" id="hdEdQty" class="form-control" min="0" step="any"></div>
+          <div class="col-md-6" id="hdEdNotesWrap"><label class="form-label small fw-bold" for="hdEdNotes">Remarks</label><input type="text" id="hdEdNotes" class="form-control" maxlength="200"></div>
+        </div>
+      </div>
+      <div class="modal-footer"><button class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary" onclick="hdEditSave()"><i class="bi bi-check2"></i> Save</button></div>
+    </div>
+  </div>
+</div>
+
 <!-- PT MODAL -->
 <div class="modal fade" id="hdPtModal" tabindex="-1">
   <div class="modal-dialog">
@@ -210,12 +243,12 @@
 <div class="modal fade" id="hdVoidModal" tabindex="-1">
   <div class="modal-dialog">
     <div class="modal-content">
-      <div class="modal-header"><h5 class="modal-title"><i class="bi bi-x-circle me-2"></i>Void Return Entry</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-header"><h5 class="modal-title"><i class="bi bi-x-circle me-2"></i>Void Delivery (DR)</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
       <div class="modal-body">
         <div class="mb-3" id="hdVoidInfo"></div>
         <label class="form-label small fw-bold" for="hdVoidReason">Reason <span class="text-danger">*</span></label><input type="text" id="hdVoidReason" class="form-control" maxlength="200" autocomplete="off">
       </div>
-      <div class="modal-footer"><button class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-danger" onclick="hdVoidGo()"><i class="bi bi-x-circle"></i> Void Entry</button></div>
+      <div class="modal-footer"><button class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-danger" onclick="hdVoidGo()"><i class="bi bi-x-circle"></i> Void</button></div>
     </div>
   </div>
 </div>
