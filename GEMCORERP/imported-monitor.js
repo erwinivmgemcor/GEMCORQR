@@ -143,10 +143,10 @@ function imExport() {
 // ============================================================
 // IMPORTED STOCK — Warehouse 2 -> Warehouse 1 -> MRIF
 //   erp_import_lines (delivered) · erp_import_pullouts (transfers Whse2->Whse1, record only)
-//   erp_import_usage (used via MRIF, entered manually)
+//   Used via MRIF is AUTOMATIC (derived from erp_items.on_hand: normal first, then imported)
 // Run imported-stock.sql then imported-usage.sql.
 // ============================================================
-var _w2 = { lines: [], pulls: [], uses: [], open: {}, usageOk: true };
+var _w2 = { lines: [], pulls: [], items: {}, issues: {}, open: {} };
 
 function imTab(t) {
   var w = t === 'w2';
@@ -162,42 +162,65 @@ function imExportActive() { if (_im.tab === 'mrr') imExport(); else w2Export(); 
 
 async function w2Load() {
   var body = document.getElementById('w2Body');
-  body.innerHTML = '<tr><td colspan="12" class="erp-empty">Loading...</td></tr>';
+  body.innerHTML = '<tr><td colspan="13" class="erp-empty">Loading...</td></tr>';
   try {
     var r = await Promise.all([
-      erpFetchAll('erp_import_lines', 'select=*&order=date_delivered.desc,po_no.asc,item_code.asc'),
-      erpFetchAll('erp_import_pullouts', 'select=*&order=pullout_date.asc,id.asc'),
-      erpFetchAll('erp_import_usage', 'select=*&order=used_date.asc,id.asc').then(function (x) { _w2.usageOk = true; return x; }).catch(function () { _w2.usageOk = false; return []; })
+      erpFetchAll('erp_import_lines', 'select=*&order=date_delivered.asc,po_no.asc,item_code.asc'),
+      erpFetchAll('erp_import_pullouts', 'select=*&order=pullout_date.asc,id.asc')
     ]);
-    _w2.lines = r[0] || []; _w2.pulls = r[1] || []; _w2.uses = r[2] || [];
-    var warn = document.getElementById('w2UsageWarn');
-    if (!warn) { warn = document.createElement('div'); warn.id = 'w2UsageWarn'; warn.className = 'alert alert-warning py-2'; document.getElementById('imPaneW2').prepend(warn); }
-    warn.style.display = _w2.usageOk ? 'none' : '';
-    warn.innerHTML = '<i class="bi bi-exclamation-triangle me-1"></i>MRIF usage table not found — run <b>imported-usage.sql</b> in Supabase SQL Editor to enable the MRIF used column.';
-    var byP = {}, byU = {};
+    _w2.lines = r[0] || []; _w2.pulls = r[1] || [];
+    var codes = Array.from(new Set(_w2.lines.map(function (l) { return l.item_code; })));
+    _w2.items = {}; _w2.issues = {};
+    for (var i = 0; i < codes.length; i += 40) {
+      var inList = encodeURIComponent('(' + codes.slice(i, i + 40).map(function (c) { return '"' + String(c).replace(/"/g, '') + '"'; }).join(',') + ')');
+      var res = await Promise.all([
+        erpFetchAll('erp_items', 'select=item_code,on_hand,base_unit&item_code=in.' + inList),
+        erpFetchAll('v_item_movements', 'select=item_code,transaction_date,transaction_type,reference_doc,qty_out&qty_out=gt.0&item_code=in.' + inList + '&order=transaction_date.desc&limit=2000').catch(function () { return []; })
+      ]);
+      (res[0] || []).forEach(function (x) { _w2.items[x.item_code] = x; });
+      (res[1] || []).forEach(function (m) { (_w2.issues[m.item_code] = _w2.issues[m.item_code] || []).push(m); });
+    }
+    var byP = {};
     _w2.pulls.forEach(function (p) { (byP[p.line_id] = byP[p.line_id] || []).push(p); });
-    _w2.uses.forEach(function (u) { (byU[u.line_id] = byU[u.line_id] || []).push(u); });
-    _w2.lines.forEach(function (l) {
-      var sum = function (a) { return a.reduce(function (s, x) { return s + Number(x.qty || 0); }, 0); };
-      l.pulls = byP[l.id] || []; l.uses = byU[l.id] || [];
-      l.dq = Number(l.delivered_qty || 0);
-      l.tr = sum(l.pulls);                 // transferred to Whse 1
-      l.used = sum(l.uses);                // used via MRIF
-      l.wh2 = l.dq - l.tr;                 // still in Whse 2
-      l.wh1 = l.tr - l.used;               // in Whse 1 now
-      l.rem = l.dq - l.used;               // remaining (Whse 2 + Whse 1)
-      l.unitCost = l.dq > 0 ? Number(l.total_cost || 0) / l.dq : 0;   // from total cost (PHP)
-      l.remValue = l.rem * l.unitCost;
+    var sum = function (a) { return a.reduce(function (s, x) { return s + Number(x.qty || 0); }, 0); };
+
+    // Per item: system on-hand (in the line UOM) = normal + imported remaining.
+    // Normal stock is used first; imported is consumed only once on-hand < total imported delivered.
+    // imported used (item) = max(0, delivered_total - on_hand), spread over lots oldest first (FIFO).
+    var perItem = {};
+    _w2.lines.forEach(function (l) { (perItem[l.item_code] = perItem[l.item_code] || []).push(l); });
+    Object.keys(perItem).forEach(function (code) {
+      var lines = perItem[code], it = _w2.items[code];
+      var mm = Number(lines[0].unit_mm || 0), known = !!it;
+      var onHand = known ? Number(it.on_hand || 0) : 0;
+      if (known && mm && String(it.base_unit || '').toUpperCase() === 'MM') onHand = onHand / mm;   // item already kept in mm
+      var D = lines.reduce(function (s, l) { return s + Number(l.delivered_qty || 0); }, 0);
+      var usedLeft = known ? Math.min(D, Math.max(0, D - onHand)) : 0;
+      var normal = known ? Math.max(0, onHand - D) : 0;
+      lines.forEach(function (l) {
+        l.pulls = byP[l.id] || [];
+        l.dq = Number(l.delivered_qty || 0);
+        l.tr = sum(l.pulls);
+        l.used = Math.min(l.dq, usedLeft); usedLeft -= l.used;
+        l.known = known; l.itemOnHand = onHand; l.normal = normal;
+        l.wh2 = l.dq - l.tr;
+        l.wh1 = l.tr - l.used;
+        l.rem = l.dq - l.used;
+        l.unitCost = l.dq > 0 ? Number(l.total_cost || 0) / l.dq : 0;
+        l.remValue = l.rem * l.unitCost;
+        l.mrifs = (_w2.issues[code] || []).filter(function (m) { return !l.date_delivered || String(m.transaction_date || '').slice(0, 10) >= String(l.date_delivered).slice(0, 10); });
+      });
     });
     var pos = Array.from(new Set(_w2.lines.map(function (l) { return l.po_no; })));
     var sel = document.getElementById('w2Po'), cur = sel.value;
     sel.innerHTML = '<option value="">All POs</option>' + pos.map(function (p) { return '<option>' + imE(p) + '</option>'; }).join('');
     sel.value = cur;
+    _w2.lines.sort(function (a, b) { return String(b.date_delivered || '').localeCompare(String(a.date_delivered || '')) || String(a.item_code).localeCompare(String(b.item_code)); });
     w2Render();
   } catch (e) {
     console.error('[w2Load]', e);
     var hint = /erp_import|42P01|PGRST205|404/.test(String(e.message)) ? ' — run imported-stock.sql in Supabase SQL Editor first.' : '';
-    body.innerHTML = '<tr><td colspan="12" class="erp-empty text-danger"><i class="bi bi-exclamation-triangle-fill me-2"></i>Failed: ' + imE(e.message) + imE(hint) + '</td></tr>';
+    body.innerHTML = '<tr><td colspan="13" class="erp-empty text-danger"><i class="bi bi-exclamation-triangle-fill me-2"></i>Failed: ' + imE(e.message) + imE(hint) + '</td></tr>';
   }
 }
 
@@ -226,35 +249,37 @@ function w2Render() {
   document.getElementById('w2KpiWh1').textContent = imN(w1);
   document.getElementById('w2KpiOut').textContent = imN(u);
   document.getElementById('w2KpiVal').textContent = imN(Math.round(v));
-  if (!rows.length) { body.innerHTML = '<tr><td colspan="12" class="erp-empty">' + (_w2.lines.length ? 'No items match the filters.' : 'No imported stock yet. Run imported-stock.sql, or add a delivery.') + '</td></tr>'; return; }
-  var rowTbl = function (l, arr, kind) {
-    return arr.slice().reverse().map(function (p) {
-      var dt = kind === 'tr' ? p.pullout_date : p.used_date;
-      return '<tr><td>' + imD(dt) + '</td><td class="im-num ' + (kind === 'tr' ? '' : 'im-out') + '">' + imN(p.qty) + '</td><td>' + w2M(l, p.qty) + '</td>' +
-        (kind === 'us' ? '<td>' + imE(p.mrif_no || '') + '</td>' : '') + '<td>' + imE(p.remarks || '') + '</td><td>' + imE(p.created_by || '') +
-        '</td><td><button class="btn btn-sm btn-outline-danger py-0" onclick="event.stopPropagation();w2Del(\'' + kind + '\',' + p.id + ')"><i class="bi bi-trash"></i></button></td></tr>';
-    }).join('');
-  };
+  if (!rows.length) { body.innerHTML = '<tr><td colspan="13" class="erp-empty">' + (_w2.lines.length ? 'No items match the filters.' : 'No imported stock yet. Run imported-stock.sql, or add a delivery.') + '</td></tr>'; return; }
   body.innerHTML = rows.map(function (l) {
     var pct = l.dq > 0 ? Math.max(0, Math.min(100, l.rem / l.dq * 100)) : 0;
-    var bad = l.wh1 < 0 || l.wh2 < 0;
+    var conflict = l.wh1 < 0;   // MRIF used more than the recorded transfer
     var tr = '<tr class="im-row" onclick="w2Toggle(' + l.id + ')">' +
-      '<td class="im-code">' + imE(l.item_code) + (l.notes ? ' <i class="bi bi-info-circle text-warning" title="' + imE(l.notes) + '"></i>' : '') + '</td>' +
+      '<td class="im-code">' + imE(l.item_code) + (l.notes ? ' <i class="bi bi-info-circle text-warning" title="' + imE(l.notes) + '"></i>' : '') + (!l.known ? ' <i class="bi bi-question-circle text-danger" title="Item not found in Inventory Master"></i>' : '') + '</td>' +
       '<td>' + imE(l.description || '') + '</td><td>' + imE(l.po_no) + '</td><td>' + imD(l.date_delivered) + '</td>' +
       '<td class="im-num">' + imN(l.dq) + '</td>' +
-      '<td class="im-num ' + (l.wh2 < 0 ? 'text-danger' : '') + '">' + imN(l.wh2) + '</td>' +
-      '<td class="im-num ' + (l.wh1 < 0 ? 'text-danger' : '') + '" style="color:#2563eb;font-weight:700">' + imN(l.wh1) + '</td>' +
+      '<td class="im-num">' + imN(l.wh2) + '</td>' +
+      '<td class="im-num ' + (conflict ? 'text-danger' : '') + '" style="' + (conflict ? '' : 'color:#2563eb;') + 'font-weight:700">' + imN(l.wh1) + (conflict ? ' <i class="bi bi-exclamation-triangle-fill" title="MRIF already used more than the transfer recorded to Whse 1 — record the transfer"></i>' : '') + '</td>' +
       '<td class="im-num im-out">' + imN(l.used) + '</td>' +
-      '<td class="im-num"><b class="' + (bad ? 'text-danger' : '') + '">' + imN(l.rem) + '</b> <span class="text-muted small">' + imE(l.uom || '') + '</span></td>' +
+      '<td class="im-num"><b>' + imN(l.rem) + '</b> <span class="text-muted small">' + imE(l.uom || '') + '</span></td>' +
+      '<td class="im-num" title="Normal (non-imported) stock in the system">' + imN(l.normal) + '</td>' +
       '<td><div class="progress" style="height:8px"><div class="progress-bar ' + (pct < 20 ? 'bg-danger' : pct < 50 ? 'bg-warning' : 'bg-success') + '" style="width:' + pct + '%"></div></div><span class="small text-muted">' + pct.toFixed(0) + '%</span></td>' +
       '<td class="im-num">' + w2M(l, l.rem) + '</td><td class="im-num">' + imN(Math.round(l.remValue)) + '</td></tr>';
     if (_w2.open[l.id]) {
-      tr += '<tr class="im-detail"><td colspan="12"><div class="row g-3">' +
-        '<div class="col-lg-6"><div class="im-sub">Transfers Warehouse 2 → Warehouse 1 (record only)</div>' +
-        (l.pulls.length ? '<table class="table table-sm mb-0"><thead><tr><th>Date</th><th class="im-num">Qty</th><th>Length</th><th>Remarks</th><th>By</th><th></th></tr></thead><tbody>' + rowTbl(l, l.pulls, 'tr') + '</tbody></table>' : '<div class="text-muted small">None yet.</div>') + '</div>' +
-        '<div class="col-lg-6"><div class="im-sub">Used via MRIF (real deduction)</div>' +
-        (l.uses.length ? '<table class="table table-sm mb-0"><thead><tr><th>Date</th><th class="im-num">Qty</th><th>Length</th><th>MRIF</th><th>Remarks</th><th>By</th><th></th></tr></thead><tbody>' + rowTbl(l, l.uses, 'us') + '</tbody></table>' : '<div class="text-muted small">None recorded yet.</div>') + '</div></div>' +
-        '<div class="small text-muted mt-2">Cost: ₱' + imN(l.total_cost) + ' total ÷ ' + imN(l.dq) + ' = ₱' + imN(l.unitCost.toFixed(2)) + ' per ' + imE(l.uom || '') + (l.notes ? ' · <b>Note:</b> ' + imE(l.notes) : '') + '</div></td></tr>';
+      var trRows = l.pulls.slice().reverse().map(function (p) {
+        return '<tr><td>' + imD(p.pullout_date) + '</td><td class="im-num">' + imN(p.qty) + '</td><td>' + w2M(l, p.qty) + '</td><td>' + imE(p.remarks || '') + '</td><td>' + imE(p.created_by || '') +
+          '</td><td><button class="btn btn-sm btn-outline-danger py-0" onclick="event.stopPropagation();w2Del(' + p.id + ')"><i class="bi bi-trash"></i></button></td></tr>';
+      }).join('');
+      var inMm = String(((_w2.items[l.item_code] || {}).base_unit) || '').toUpperCase() === 'MM';
+      var mrRows = l.mrifs.slice(0, 15).map(function (m) {
+        return '<tr><td>' + imD(m.transaction_date) + '</td><td>' + imE(window.erpDisplayText ? erpDisplayText(m.reference_doc) : m.reference_doc) + '</td><td>' + imE(m.transaction_type || '') + '</td><td class="im-num im-out">' + imN(m.qty_out) + (inMm ? ' mm' : '') + '</td></tr>';
+      }).join('');
+      tr += '<tr class="im-detail"><td colspan="13"><div class="row g-3">' +
+        '<div class="col-lg-6"><div class="im-sub">Transfers Warehouse 2 → Warehouse 1 (manual, record only)</div>' +
+        (trRows ? '<table class="table table-sm mb-0"><thead><tr><th>Date</th><th class="im-num">Qty</th><th>mm</th><th>Remarks</th><th>By</th><th></th></tr></thead><tbody>' + trRows + '</tbody></table>' : '<div class="text-muted small">None yet.</div>') + '</div>' +
+        '<div class="col-lg-6"><div class="im-sub">Issues (MRIF etc.) of this item since delivery — latest 15</div>' +
+        (mrRows ? '<table class="table table-sm mb-0"><thead><tr><th>Date</th><th>Doc</th><th>Type</th><th class="im-num">Qty</th></tr></thead><tbody>' + mrRows + '</tbody></table>' : '<div class="text-muted small">No issues yet.</div>') + '</div></div>' +
+        '<div class="small mt-2"><b>How Used is computed:</b> system on-hand ' + imN(l.itemOnHand) + ' ' + imE(l.uom || '') + ' = normal ' + imN(l.normal) + ' + imported ' + imN(Math.min(l.itemOnHand, l.dq)) + '. Normal stock goes first; imported is reduced only once on-hand falls below the imported delivered qty.</div>' +
+        '<div class="small text-muted mt-1">Cost: ₱' + imN(l.total_cost) + ' total ÷ ' + imN(l.dq) + ' = ₱' + imN(l.unitCost.toFixed(2)) + ' per ' + imE(l.uom || '') + (l.notes ? ' · <b>Note:</b> ' + imE(l.notes) : '') + '</div></td></tr>';
     }
     return tr;
   }).join('');
@@ -297,38 +322,10 @@ async function w2SavePullout() {
   await w2Post('erp_import_pullouts', { line_id: l.id, pullout_date: date, qty: qty, remarks: document.getElementById('w2PoRemarks').value.trim() || null, created_by: w2User() }, 'w2PoSave', 'w2PoModal', 'Transfer recorded', l.id);
 }
 
-function w2OpenUsage() {
-  if (!_w2.usageOk) { erpShowToast('Run imported-usage.sql in Supabase first.', 'warning'); return; }
-  var sel = document.getElementById('w2UsLine');
-  sel.innerHTML = _w2.lines.filter(function (l) { return l.wh1 > 0; }).map(function (l) {
-    return '<option value="' + l.id + '">' + imE(l.item_code + ' — ' + (l.description || '') + ' (' + l.po_no + ')') + '</option>';
-  }).join('');
-  if (!sel.options.length) { erpShowToast('No imported stock in Warehouse 1 yet. Record a transfer first.', 'warning'); return; }
-  document.getElementById('w2UsDate').value = new Date().toISOString().slice(0, 10);
-  ['w2UsQty', 'w2UsMrif', 'w2UsRemarks'].forEach(function (i) { document.getElementById(i).value = ''; });
-  w2UsHint(); w2Modal('w2UsModal').show();
-}
-function w2UsHint() {
-  var l = w2Line(document.getElementById('w2UsLine').value);
-  document.getElementById('w2UsBal').textContent = l ? 'In Warehouse 1 now: ' + imN(l.wh1) + ' ' + (l.uom || '') + (l.unit_mm ? ' (' + w2M(l, l.wh1) + ')' : '') : '';
-}
-async function w2SaveUsage() {
-  var l = w2Line(document.getElementById('w2UsLine').value);
-  var qty = Number(document.getElementById('w2UsQty').value), date = document.getElementById('w2UsDate').value;
-  if (!l) return;
-  if (!(qty > 0)) { erpShowToast('Enter a quantity', 'warning'); return; }
-  if (!date) { erpShowToast('Enter the date', 'warning'); return; }
-  if (qty > l.wh1) { erpShowToast('Qty is more than what is in Warehouse 1 (' + imN(l.wh1) + ')', 'warning'); return; }
-  await w2Post('erp_import_usage', { line_id: l.id, used_date: date, qty: qty, mrif_no: document.getElementById('w2UsMrif').value.trim() || null, remarks: document.getElementById('w2UsRemarks').value.trim() || null, created_by: w2User() }, 'w2UsSave', 'w2UsModal', 'MRIF usage recorded', l.id);
-}
-
-async function w2Del(kind, id) {
-  var list = kind === 'tr' ? _w2.pulls : _w2.uses, row = list.find(function (x) { return x.id === id; });
-  var l = row && w2Line(row.line_id);
-  if (kind === 'tr' && l && l.tr - Number(row.qty) < l.used) { erpShowToast('Cannot delete: Warehouse 1 would go below what was already used via MRIF. Delete the MRIF usage first.', 'warning'); return; }
-  if (!confirm('Delete this ' + (kind === 'tr' ? 'transfer' : 'MRIF usage') + ' entry?')) return;
+async function w2Del(id) {
+  if (!confirm('Delete this transfer entry? Whse 1 goes back down and Whse 2 back up.')) return;
   try {
-    var res = await fetch(erpUrl((kind === 'tr' ? 'erp_import_pullouts' : 'erp_import_usage') + '?id=eq.' + id), { method: 'DELETE', headers: erpHeaders() });
+    var res = await fetch(erpUrl('erp_import_pullouts?id=eq.' + id), { method: 'DELETE', headers: erpHeaders() });
     if (!res.ok) throw new Error(res.status + ' ' + await res.text());
     erpShowToast('Deleted', 'success'); await w2Load();
   } catch (e) { erpShowToast('Failed: ' + e.message, 'danger'); }
@@ -354,8 +351,8 @@ async function w2SaveDelivery() {
 
 function w2Export() {
   var q = function (v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; };
-  var out = [['PO', 'Item Code', 'Description', 'UOM', 'Date Delivered', 'Delivered', 'In Whse 2', 'In Whse 1', 'Used (MRIF)', 'Remaining', 'Remaining (mm)', 'Total Cost PHP', 'Cost per UOM PHP', 'Remaining Value PHP', 'Notes'].map(q).join(',')];
-  w2Filtered().forEach(function (l) { out.push([l.po_no, l.item_code, l.description, l.uom, imD(l.date_delivered), l.dq, l.wh2, l.wh1, l.used, l.rem, l.unit_mm ? l.rem * l.unit_mm : '', l.total_cost, l.unitCost.toFixed(2), l.remValue.toFixed(2), l.notes].map(q).join(',')); });
+  var out = [['PO', 'Item Code', 'Description', 'UOM', 'Date Delivered', 'Delivered', 'In Whse 2', 'In Whse 1', 'Used (MRIF, auto)', 'Remaining', 'Normal stock', 'Remaining (mm)', 'Total Cost PHP', 'Cost per UOM PHP', 'Remaining Value PHP', 'Notes'].map(q).join(',')];
+  w2Filtered().forEach(function (l) { out.push([l.po_no, l.item_code, l.description, l.uom, imD(l.date_delivered), l.dq, l.wh2, l.wh1, l.used, l.rem, l.normal, l.unit_mm ? l.rem * l.unit_mm : '', l.total_cost, l.unitCost.toFixed(2), l.remValue.toFixed(2), l.notes].map(q).join(',')); });
   var a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['﻿' + out.join('\r\n')], { type: 'text/csv' }));
   a.download = 'imported-stock-' + new Date().toISOString().slice(0, 10) + '.csv';
