@@ -221,6 +221,16 @@ tr.selected-item-row {
   <label class="form-label fw-bold">SOF No. <span class="text-muted small">(optional)</span></label>
   <input type="text" id="mrrSofNoDisplay" class="form-control" placeholder="Auto-filled from PO, or type the number only, e.g. 12897">
 </div>
+      <div class="col-12">
+        <label class="form-label fw-bold">Origin of Goods</label>
+        <div class="btn-group d-flex" role="group" style="max-width:360px;">
+          <input type="radio" class="btn-check" name="mrrOrigin" id="mrrOriginLocal" value="LOCAL" checked autocomplete="off">
+          <label class="btn btn-outline-primary" for="mrrOriginLocal"><i class="bi bi-geo-alt me-1"></i>Local</label>
+          <input type="radio" class="btn-check" name="mrrOrigin" id="mrrOriginImported" value="IMPORTED" autocomplete="off">
+          <label class="btn btn-outline-warning" for="mrrOriginImported"><i class="bi bi-airplane me-1"></i>Imported</label>
+        </div>
+        <div class="form-text">Default is Local. Choose Imported to track these items in the Imported Items Monitor.</div>
+      </div>
       <div class="col-md-6">
         <label class="form-label fw-bold">Vendor / Client</label>
         <input type="text" id="mrrVendor" class="form-control" autocomplete="off" placeholder="Auto-filled from PO, or type supplier">

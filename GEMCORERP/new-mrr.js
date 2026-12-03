@@ -1082,6 +1082,21 @@ async function submitMrr() {
 
     erpShowToast('✅ MRR created: ' + docNo, 'success');
 
+    // Origin (LOCAL default / IMPORTED). Saved with a separate PATCH so it works even if erp_submit_mrr ignores unknown payload keys.
+    var originEl = document.querySelector('input[name="mrrOrigin"]:checked');
+    var origin = originEl ? originEl.value : 'LOCAL';
+    if (origin === 'IMPORTED') {
+      try {
+        var oRes = await fetch(erpUrl('documents?doc_no=eq.' + encodeURIComponent(docNo)), {
+          method: 'PATCH', headers: erpHeaders(), body: JSON.stringify({ origin: 'IMPORTED' })
+        });
+        if (!oRes.ok) throw new Error(oRes.status + ' ' + (await oRes.text()));
+      } catch (oe) {
+        console.error('[submitMrr] origin flag failed', oe);
+        erpShowToast('MRR saved, but the Imported flag failed (run imported-origin.sql in Supabase first). Doc: ' + docNo, 'danger');
+      }
+    }
+
     // Update Inventory Master / Stock Monitor unit cost (latest cost; sets it if the item had none)
     var costRes = costRows.length ? await _mrrApplyCosts(docNo, costRows, false) : null;   // no cost typed → nothing to update
     _mrrPendingCost = (!costRes || costRes.ok) ? null : { docNo: docNo, rows: costRows };

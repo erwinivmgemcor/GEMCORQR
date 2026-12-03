@@ -219,6 +219,13 @@
           roles: ['warehouse', 'management', 'dev']
         },
         {
+          id: 'imported-monitor',
+          label: 'Imported Items',
+          icon: 'bi-airplane',
+          href: 'imported-monitor.html',
+          roles: ['warehouse', 'procurement', 'management', 'dev']
+        },
+        {
           id: 'monthly-movement',
           label: 'Monthly Movement',
           icon: 'bi-table',
@@ -407,6 +414,7 @@
     'mrr-monitoring': 'MRR Monitoring',
     'mrs-monitoring': 'MRS Monitoring',
     'item-in-out': 'Item In & Out',
+    'imported-monitor': 'Imported Items Monitor',
     'weekly-monitor': 'Weekly Monitoring',
     'monthly-movement': 'Monthly Movement',
     'aging-monitor': 'Aging Monitor',

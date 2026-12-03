@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GEMCOR ERP — Imported Items Monitor</title>
+
+  <link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1e3a5f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="erp-design-system.css">
+<link rel="stylesheet" href="erp-styles.css">
+<link rel="stylesheet" href="erp-nav.css">
+<link rel="stylesheet" href="erp-notif.css">
+
+<style>
+.im-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px}
+.im-kpi{background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:14px 16px}
+.im-kpi .l{font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#64748b}
+.im-kpi .v{font-size:1.6rem;font-weight:800;font-variant-numeric:tabular-nums;color:#0f172a}
+.im-kpi .v.in{color:#059669}.im-kpi .v.out{color:#dc2626}
+.im-row{cursor:pointer}.im-row:hover{background:#eef4fb}
+.im-code{font-family:'Courier New',monospace;font-weight:700;color:#1e3a5f}
+.im-num{text-align:right;font-variant-numeric:tabular-nums}
+.im-detail td{background:#f8fafc;padding:14px 18px !important}
+.im-sub{font-size:.7rem;font-weight:700;text-transform:uppercase;color:#64748b;margin:8px 0 4px}
+.im-in{color:#059669;font-weight:700}.im-out{color:#dc2626;font-weight:700}
+</style>
+<script src="erp-theme.js"></script>
+<script src="erp-guard.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<script defer src="erp-config.js"></script>
+<script defer src="erp-supabase.js"></script>
+<script defer src="erp-nav.js"></script>
+<script defer src="imported-monitor.js"></script>
+<script defer src="notif-alerts.js"></script>
+<script defer src="notifications.js"></script>
+<script defer src="js/update.js"></script>
+</head>
+<body>
+<nav class="erp-topbar">
+  <div class="erp-topbar-left">
+    <img src="../gemcor-logo.png" alt="GEMCOR" class="erp-logo" onerror="this.style.display='none'">
+    <div>
+      <div class="erp-brand">GEMCOR ERP</div>
+      <div class="erp-brand-sub">Imported Items <span class="badge-live">LIVE</span></div>
+    </div>
+  </div>
+  <div id="erpNavBar"></div>
+  <div class="erp-topbar-right">
+    <div class="erp-health" id="erpHealthBadge"><span class="dot dot-pending"></span><span id="erpHealthText">Checking...</span></div>
+    <a href="stock-monitor.html" class="erp-btn-outline"><i class="bi bi-arrow-left"></i> <span>Back</span></a>
+  </div>
+</nav>
+<div class="erp-container">
+  <div class="erp-page-header">
+    <div>
+      <div class="erp-page-title"><i class="bi bi-airplane"></i><span>Imported Items Monitor</span></div>
+      <div class="erp-breadcrumb"><a href="stock-monitor.html">Home</a><i class="bi bi-chevron-right"></i><span>Imported Items</span></div>
+    </div>
+    <div class="d-flex gap-2">
+      <button class="erp-btn-outline" onclick="imLoad(true)"><i class="bi bi-arrow-clockwise"></i> Refresh</button>
+      <button class="erp-btn-outline" onclick="imExport()"><i class="bi bi-download"></i> CSV</button>
+    </div>
+  </div>
+
+  <div class="im-kpis">
+    <div class="im-kpi"><div class="l">Imported items</div><div class="v" id="imKpiItems">—</div></div>
+    <div class="im-kpi"><div class="l">Imported MRRs</div><div class="v" id="imKpiDocs">—</div></div>
+    <div class="im-kpi"><div class="l">Total In (imported)</div><div class="v in" id="imKpiIn">—</div></div>
+    <div class="im-kpi"><div class="l">Total Out (since 1st import)</div><div class="v out" id="imKpiOut">—</div></div>
+    <div class="im-kpi"><div class="l">On-hand now</div><div class="v" id="imKpiOn">—</div></div>
+  </div>
+
+  <div class="erp-card" style="padding:16px;margin-bottom:16px;">
+    <div class="row g-2 align-items-end">
+      <div class="col-md-5"><label class="form-label small fw-bold mb-1">Search</label>
+        <input id="imSearch" class="form-control" placeholder="Item code, description, vendor, MRR no..." oninput="imRender()"></div>
+      <div class="col-md-3"><label class="form-label small fw-bold mb-1">Stock</label>
+        <select id="imStock" class="form-select" onchange="imRender()">
+          <option value="">All</option><option value="has">With balance</option><option value="zero">Zero balance</option>
+        </select></div>
+      <div class="col-md-2"><label class="form-label small fw-bold mb-1">Received from</label>
+        <input id="imFrom" type="date" class="form-control" onchange="imRender()"></div>
+      <div class="col-md-2"><label class="form-label small fw-bold mb-1">to</label>
+        <input id="imTo" type="date" class="form-control" onchange="imRender()"></div>
+    </div>
+  </div>
+
+  <div class="erp-card" style="padding:0;overflow:auto;">
+    <table class="erp-table erp-compact-table" id="imTable">
+      <thead><tr>
+        <th>Item Code</th><th>Description</th><th>Unit</th><th>First Received</th><th>Vendor(s)</th>
+        <th class="im-num">Imported In</th><th class="im-num">Out</th><th class="im-num">On-hand</th><th>Last Out</th>
+      </tr></thead>
+      <tbody id="imBody"><tr><td colspan="9" class="erp-empty">Loading...</td></tr></tbody>
+    </table>
+  </div>
+  <div class="form-text mt-2">
+    <b>Imported In</b> = qty received on MRRs marked <i>Imported</i>. <b>Out</b> = all issues (MRIF etc.) of those item codes from the date of the first imported receipt onward — the system cannot tell imported units from local units of the same item code. Click a row for the In/Out details.
+  </div>
+</div>
+</body>
+</html>
