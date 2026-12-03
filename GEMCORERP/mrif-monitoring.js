@@ -598,6 +598,33 @@ async function mrifMonPopulateFilters() {
   } catch(e) { console.warn('Client filter:', e.message); }
 }
 
+
+// ═══════════════════════════════════════════════════════════
+// TOTAL ISSUED (filtered rows only, per unit, cancelled excluded)
+// ═══════════════════════════════════════════════════════════
+function mrifMonIssuedTotals() {
+  var byUnit = {}, order = [];
+  _mrifMon.filteredItems.forEach(function(it) {
+    if (String(it.item_status || '').toUpperCase() === 'CANCELLED') return;
+    var q = Number(it.issued_qty || 0);
+    if (!(q > 0)) return;
+    var u = String(it.unit || '').trim() || '(no unit)';
+    if (!(u in byUnit)) { byUnit[u] = 0; order.push(u); }
+    byUnit[u] += q;
+  });
+  return order.map(function(u) { return { unit: u, qty: Math.round(byUnit[u] * 1000) / 1000 }; });
+}
+
+function mrifMonRenderTotals() {
+  var box = document.getElementById('mrifMonTotals');
+  var txt = document.getElementById('mrifMonTotalsText');
+  if (!box || !txt) return;
+  var t = mrifMonIssuedTotals();
+  if (!t.length) { box.style.display = 'none'; return; }
+  txt.textContent = t.map(function(x) { return erpNum(x.qty) + ' ' + x.unit; }).join('  |  ');
+  box.style.display = '';
+}
+
 // ═══════════════════════════════════════════════════════════
 // RENDER
 // ═══════════════════════════════════════════════════════════
@@ -609,6 +636,7 @@ function mrifMonRender() {
   var start = (_mrifMon.currentPage - 1) * _mrifMon.pageSize;
   var end = Math.min(start + _mrifMon.pageSize, total);
   var pageItems = _mrifMon.filteredItems.slice(start, end);
+  mrifMonRenderTotals();
 
   // Update pagination
   var el;
@@ -804,6 +832,19 @@ function mrifMonExport() {
 
   var csv = headers.map(_csvEscMrifMon).join(',') + '\n';
   rows.forEach(function(row) { csv += row.map(_csvEscMrifMon).join(',') + '\n'; });
+
+  // TOTAL rows (one per unit) under the Issued Qty column
+  var _tot = mrifMonIssuedTotals();
+  if (_tot.length) {
+    csv += '\n';
+    _tot.forEach(function(x) {
+      var r = new Array(headers.length).fill('');
+      r[6] = 'TOTAL ISSUED (' + x.unit + ')';
+      r[8] = x.qty;
+      r[11] = x.unit;
+      csv += r.map(_csvEscMrifMon).join(',') + '\n';
+    });
+  }
 
   var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   var link = document.createElement('a');
