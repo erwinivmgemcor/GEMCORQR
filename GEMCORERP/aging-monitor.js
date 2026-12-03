@@ -407,10 +407,13 @@ function agRenderBuckets() {
   }).join('');
 }
 
+// by category: value in the selected age box, otherwise all value older than 90 days
 function agAgedCats() {
-  var m = {};
+  var m = {}, bi = AG.bucket ? agBIdx(AG.bucket) : -1;
   AG.base.forEach(function(r) {
-    var v = 0; for (var i = AG_AGED_FROM; i < 5; i++) v += r.bv[i];
+    var v = 0;
+    if (bi >= 0) v = r.bv[bi];
+    else for (var i = AG_AGED_FROM; i < 5; i++) v += r.bv[i];
     if (v > 0) { var c = r.cat || '(No category)'; m[c] = (m[c] || 0) + v; }
   });
   return Object.keys(m).map(function(k) { return { name: k, v: m[k] }; }).sort(function(a, b) { return b.v - a.v; });
@@ -418,7 +421,13 @@ function agAgedCats() {
 
 function agRenderCats() {
   var list = agAgedCats(), host = document.getElementById('agCats');
-  if (!list.length) { host.innerHTML = '<div class="ag-empty">No stock older than 90 days in this view.</div>'; return; }
+  var bi = AG.bucket ? agBIdx(AG.bucket) : -1;
+  var hq = document.getElementById('agCatsTitle'), hs = document.getElementById('agCatsSub');
+  if (hq) hq.textContent = bi >= 0 ? 'Where is the ' + AG_BUCKETS[bi].t.toLowerCase() + ' stock?' : 'Where is the aged stock?';
+  if (hs) hs.textContent = bi >= 0
+    ? '— value in ' + AG_BUCKETS[bi].t + ' (' + AG_BUCKETS[bi].r + '), by category (click to filter)'
+    : '— value older than 90 days, by category (click to filter)';
+  if (!list.length) { host.innerHTML = '<div class="ag-empty">' + (bi >= 0 ? 'No stock in ' + erpEsc(AG_BUCKETS[bi].t) + ' in this view.' : 'No stock older than 90 days in this view.') + '</div>'; return; }
   var total = list.reduce(function(s, x) { return s + x.v; }, 0), max = list[0].v, cur = document.getElementById('agCategory').value;
   host.innerHTML = list.slice(0, 8).map(function(x) {
     var real = x.name === '(No category)' ? '' : x.name;
