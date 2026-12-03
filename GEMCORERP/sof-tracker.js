@@ -332,7 +332,7 @@ function sofRenderCostStrip() {
   (_sofTracker.filteredAllocations || []).forEach(function(a) {
     t += a.total_cost || 0; u += a.used_cost || 0; r += a.remaining_cost || 0; nc += a.no_cost_items || 0; n++;
   });
-  el.innerHTML = '<span><i class="bi bi-cash-stack"></i> Total SOF cost ng <b>' + n + '</b> SOF na nakikita: <b class="tot">' + sofPeso(t) + '</b></span>' +
+  el.innerHTML = '<span><i class="bi bi-cash-stack"></i> Total Allocated Cost ng <b>' + n + '</b> SOF na nakikita: <b class="tot">' + sofPeso(t) + '</b></span>' +
     '<span>Used: <b>' + sofPeso(u) + '</b></span><span>Remaining: <b>' + sofPeso(r) + '</b></span>' +
     (nc ? '<span class="warn" title="Walang unit cost ang ilang item kaya hindi sila kasama sa total"><i class="bi bi-exclamation-triangle-fill"></i> ' + nc + ' item(s) walang unit cost</span>' : '') +
     '<span class="hint">Tip: i-type ang client / project (hal. Parklins) sa search para makita ang kabuuang cost nila.</span>';
@@ -695,7 +695,7 @@ function sofItemsRender() {
       '<span class="text-success">Used: <b>' + sofTrackerNum(tU) + '</b></span>' +
       '<span class="text-danger">Remaining: <b>' + sofTrackerNum(tR) + '</b></span>' +
       '<span class="text-muted">' + (tA > 0 ? Math.round(tU / tA * 100) : 0) + '% used</span>' +
-      '<span style="margin-left:auto">SOF Cost: <b style="color:#075985">' + sofPeso(cT) + '</b></span>' +
+      '<span style="margin-left:auto">Allocated Cost: <b style="color:#075985">' + sofPeso(cT) + '</b></span>' +
       '<span class="text-success">Used Cost: <b>' + sofPeso(cU) + '</b></span>' +
       '<span class="text-danger">Remaining Cost: <b>' + sofPeso(cR) + '</b></span>' +
     '</div>';
@@ -727,7 +727,7 @@ window.sofItemsExport = function() {
   if (!rows.length) return erpShowToast('Walang i-e-export', 'warning');
   function q(x) { return '"' + String(x == null ? '' : x).replace(/"/g, '""') + '"'; }
   var inf = _sofItemsView.info || {};
-  var lines = [['SOF No', 'Client', 'Vendor', 'Project', 'JO No', 'Item Code', 'Description', 'Unit', 'Allocated', 'Used', 'Remaining', 'Unit Cost', 'SOF Cost', 'Used Cost', 'Remaining Cost', 'Status', 'Pending MRIF'].map(q).join(',')];
+  var lines = [['SOF No', 'Client', 'Vendor', 'Project', 'JO No', 'Item Code', 'Description', 'Unit', 'Allocated', 'Used', 'Remaining', 'Unit Cost', 'Allocated Cost', 'Used Cost', 'Remaining Cost', 'Status', 'Pending MRIF'].map(q).join(',')];
   rows.forEach(function(r) {
     var pend = r.pl.map(function(x) { return x.doc_no + ' ' + (x.requestor || '') + ' (' + x.need + ')'; }).join(' | ');
     lines.push([_sofItemsView.sofNo, inf.client || '', inf.vendor || '', inf.project || '', inf.jo || '', r.it.item_code, r.it.description || '', r.it.unit || '', r.alloc, r.used, r.rem, r.cost, r.lineCost.toFixed(2), r.usedCost.toFixed(2), r.remCost.toFixed(2),
@@ -767,7 +767,7 @@ function sofItemsFillInfo(sofNo) {
     '<div><div class="lbl">JO No.</div><div class="val' + (a.jo_no ? '' : ' empty') + '">' +
       (a.jo_no ? '<span class="sof-jo">' + sofTrackerEsc(a.jo_no) + '</span>' : '—') + '</div></div>' +
     cell('SOF Date', dateStr) +
-    '<div><div class="lbl">Total SOF Cost</div><div class="val" id="sofInfoCost" style="color:#075985;">—</div></div>';
+    '<div><div class="lbl">Total Allocated Cost</div><div class="val" id="sofInfoCost" style="color:#075985;">—</div></div>';
 }
 
 window.sofViewItems = async function(sofNo) {
@@ -805,7 +805,7 @@ window.sofViewItems = async function(sofNo) {
               '<option value="code">Sort: Item code</option>' +
               '<option value="rem">Sort: Remaining (pinakamarami)</option>' +
               '<option value="used">Sort: Used (pinakamarami)</option>' +
-              '<option value="cost">Sort: SOF Cost (pinakamataas)</option>' +
+              '<option value="cost">Sort: Allocated Cost (pinakamataas)</option>' +
               '<option value="status">Sort: Status</option>' +
             '</select>' +
             '<div class="form-check form-switch mb-0 ms-1">' +
@@ -857,7 +857,7 @@ window.sofViewItems = async function(sofNo) {
           '<th>#</th><th>Item Code</th><th>Description</th>' +
           '<th class="text-center">Unit</th>' +
           '<th class="text-end">Allocated Qty</th><th class="text-end">Used Qty</th><th class="text-end">Remaining Qty</th>' +
-          '<th class="text-end">Unit Cost</th><th class="text-end">SOF Cost</th><th class="text-end">Remaining Cost</th>' +
+          '<th class="text-end">Unit Cost</th><th class="text-end">Allocated Cost</th><th class="text-end">Remaining Cost</th>' +
           '<th>Usage</th>' +
           '<th>Pending MRIF (kanino ibibigay)</th>' +
           '<th class="text-center">Status</th><th class="text-center">Action</th>' +
@@ -1202,7 +1202,7 @@ function sofExportExcel(mode) {
   });
   var sumTot = ['TOTAL', '', '', '', '', '', 0, 0, 0, 0, '', 0, 0, 0, ''];
   sumRows.forEach(function(r) { [6, 7, 8, 9, 11, 12, 13].forEach(function(i) { sumTot[i] += Number(r[i] || 0); }); });
-  var ws1 = sofSheet(['SOF No.', 'Client', 'Project', 'Vendor', 'JO No.', 'SOF Date', 'Items', 'Allocated Qty', 'Used Qty', 'Remaining Qty', '% Used', 'SOF Cost (PHP)', 'Used Cost (PHP)', 'Remaining Cost (PHP)', 'Status'],
+  var ws1 = sofSheet(['SOF No.', 'Client', 'Project', 'Vendor', 'JO No.', 'SOF Date', 'Items', 'Allocated Qty', 'Used Qty', 'Remaining Qty', '% Used', 'Allocated Cost (PHP)', 'Used Cost (PHP)', 'Remaining Cost (PHP)', 'Status'],
     sumRows, sumTot, { 7: QTY, 8: QTY, 9: QTY, 10: '0.0', 11: PHP, 12: PHP, 13: PHP }, [12, 34, 30, 26, 12, 12, 7, 13, 11, 14, 8, 16, 16, 18, 14]);
 
   // Sheet 2 — every item of every SOF shown (flat, filterable)
