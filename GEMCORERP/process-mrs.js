@@ -4,7 +4,7 @@
 //        which is why the page stayed on "Loading...")
 //
 // Flow: warehouse verifies the ACTUAL returned qty per line (<= requested qty),
-// then one RPC (erp_process_mrs) saves the lines, puts the returned qty back
+// then one RPC (erp_process_mrs_verification) saves the lines, puts the returned qty back
 // to on-hand via the stock ledger, and marks the MRS processed (one-shot).
 // Stock rules live in the database — this page never writes stock directly.
 // ============================================================
@@ -494,7 +494,7 @@ function updateProgress() {
 }
 
 // ═══════════════════════════════════════════════════════════
-// SUBMIT  → rpc/erp_process_mrs   (stock is handled inside the database)
+// SUBMIT  → rpc/erp_process_mrs_verification   (stock is handled inside the database)
 // ═══════════════════════════════════════════════════════════
 async function submitProcess() {
   if (_process.isSubmitting) return;
@@ -524,7 +524,7 @@ async function submitProcess() {
       return { id: it.id, issued_qty: Number(it.returnedQty), remarks: it.remarks || '' };
     });
 
-    var res = await fetch(erpUrl('rpc/erp_process_mrs'), {
+    var res = await fetch(erpUrl('rpc/erp_process_mrs_verification'), {
       method: 'POST',
       headers: erpHeaders(),
       body: JSON.stringify({
@@ -540,9 +540,9 @@ async function submitProcess() {
     if (!res.ok) {
       var m = (data && [data.message, data.details, data.hint].filter(Boolean).join(' | ')) || text || ('HTTP ' + res.status);
       if (res.status === 404 || /could not find the function|PGRST202/i.test(m)) {
-        throw new Error('Wala pa sa Supabase ang function erp_process_mrs (o iba ang parameters). Walang nabago sa stock. — ' + m);
+        throw new Error('Wala pa sa Supabase ang function erp_process_mrs_verification (o iba ang parameters). Walang nabago sa stock. — ' + m);
       }
-      console.error('[erp_process_mrs] HTTP ' + res.status, itemsPayload, text);
+      console.error('[erp_process_mrs_verification] HTTP ' + res.status, itemsPayload, text);
       throw new Error(m);
     }
     if (!data || data.success === false) {
