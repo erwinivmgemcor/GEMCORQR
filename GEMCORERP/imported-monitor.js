@@ -214,7 +214,7 @@ function w2Filtered() {
     return true;
   });
 }
-function w2M(l, qty) { return l.unit_mm ? imN(qty * Number(l.unit_mm) / 1000) + ' m' : '—'; }
+function w2M(l, qty) { return l.unit_mm ? imN(qty * Number(l.unit_mm)) + ' mm' : '—'; }
 
 function w2Render() {
   var rows = w2Filtered(), body = document.getElementById('w2Body');
@@ -354,8 +354,8 @@ async function w2SaveDelivery() {
 
 function w2Export() {
   var q = function (v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; };
-  var out = [['PO', 'Item Code', 'Description', 'UOM', 'Date Delivered', 'Delivered', 'In Whse 2', 'In Whse 1', 'Used (MRIF)', 'Remaining', 'Remaining (m)', 'Total Cost PHP', 'Cost per UOM PHP', 'Remaining Value PHP', 'Notes'].map(q).join(',')];
-  w2Filtered().forEach(function (l) { out.push([l.po_no, l.item_code, l.description, l.uom, imD(l.date_delivered), l.dq, l.wh2, l.wh1, l.used, l.rem, l.unit_mm ? l.rem * l.unit_mm / 1000 : '', l.total_cost, l.unitCost.toFixed(2), l.remValue.toFixed(2), l.notes].map(q).join(',')); });
+  var out = [['PO', 'Item Code', 'Description', 'UOM', 'Date Delivered', 'Delivered', 'In Whse 2', 'In Whse 1', 'Used (MRIF)', 'Remaining', 'Remaining (mm)', 'Total Cost PHP', 'Cost per UOM PHP', 'Remaining Value PHP', 'Notes'].map(q).join(',')];
+  w2Filtered().forEach(function (l) { out.push([l.po_no, l.item_code, l.description, l.uom, imD(l.date_delivered), l.dq, l.wh2, l.wh1, l.used, l.rem, l.unit_mm ? l.rem * l.unit_mm : '', l.total_cost, l.unitCost.toFixed(2), l.remValue.toFixed(2), l.notes].map(q).join(',')); });
   var a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['﻿' + out.join('\r\n')], { type: 'text/csv' }));
   a.download = 'imported-stock-' + new Date().toISOString().slice(0, 10) + '.csv';
