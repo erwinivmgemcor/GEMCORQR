@@ -64,11 +64,53 @@
       <div class="erp-breadcrumb"><a href="stock-monitor.html">Home</a><i class="bi bi-chevron-right"></i><span>Imported Items</span></div>
     </div>
     <div class="d-flex gap-2">
-      <button class="erp-btn-outline" onclick="imLoad(true)"><i class="bi bi-arrow-clockwise"></i> Refresh</button>
-      <button class="erp-btn-outline" onclick="imExport()"><i class="bi bi-download"></i> CSV</button>
+      <button class="erp-btn-outline" onclick="imRefreshAll()"><i class="bi bi-arrow-clockwise"></i> Refresh</button>
+      <button class="erp-btn-outline" onclick="imExportActive()"><i class="bi bi-download"></i> CSV</button>
     </div>
   </div>
 
+  <ul class="nav nav-tabs mb-3">
+    <li class="nav-item"><button class="nav-link active" id="imTabW2" onclick="imTab('w2')"><i class="bi bi-box-seam me-1"></i>Imported Stock (Warehouse 2)</button></li>
+    <li class="nav-item"><button class="nav-link" id="imTabMrr" onclick="imTab('mrr')"><i class="bi bi-clipboard-check me-1"></i>Received via MRR (Imported)</button></li>
+  </ul>
+
+  <!-- ===== PANE: WAREHOUSE 2 (primary) ===== -->
+  <div id="imPaneW2">
+    <div class="im-kpis">
+      <div class="im-kpi"><div class="l">Items</div><div class="v" id="w2KpiItems">—</div></div>
+      <div class="im-kpi"><div class="l">Delivered</div><div class="v" id="w2KpiIn">—</div></div>
+      <div class="im-kpi"><div class="l">In Warehouse 2</div><div class="v in" id="w2KpiBal">—</div></div>
+      <div class="im-kpi"><div class="l">In Warehouse 1 (transferred)</div><div class="v" style="color:#2563eb" id="w2KpiWh1">—</div></div>
+      <div class="im-kpi"><div class="l">Used (MRIF)</div><div class="v out" id="w2KpiOut">—</div></div>
+      <div class="im-kpi"><div class="l">Remaining value (PHP)</div><div class="v" id="w2KpiVal">—</div></div>
+    </div>
+    <div class="erp-card" style="padding:16px;margin-bottom:16px;">
+      <div class="row g-2 align-items-end">
+        <div class="col-md-4"><label class="form-label small fw-bold mb-1">Search</label>
+          <input id="w2Search" class="form-control" placeholder="Item code, description, PO..." oninput="w2Render()"></div>
+        <div class="col-md-3"><label class="form-label small fw-bold mb-1">PO</label>
+          <select id="w2Po" class="form-select" onchange="w2Render()"><option value="">All POs</option></select></div>
+        <div class="col-md-2"><label class="form-label small fw-bold mb-1">Stock</label>
+          <select id="w2Stock" class="form-select" onchange="w2Render()"><option value="">All</option><option value="has">With balance</option><option value="zero">Fully used</option><option value="wh1">With stock in Whse 1</option><option value="wh2">With stock in Whse 2</option></select></div>
+        <div class="col-md-3 d-flex gap-2 justify-content-end">
+          <button class="btn btn-primary" onclick="w2OpenPullout()" title="Record transfer Warehouse 2 to Warehouse 1"><i class="bi bi-truck me-1"></i>Transfer to Whse 1</button>
+          <button class="btn btn-danger" onclick="w2OpenUsage()" title="Record qty used via MRIF"><i class="bi bi-clipboard-minus me-1"></i>MRIF used</button>
+          <button class="btn btn-outline-secondary" onclick="w2OpenDelivery()"><i class="bi bi-plus-lg me-1"></i>Delivery</button>
+        </div>
+      </div>
+    </div>
+    <div class="erp-card" style="padding:0;overflow:auto;">
+      <table class="erp-table erp-compact-table">
+        <thead><tr><th>Item Code</th><th>Description</th><th>PO</th><th>Date</th>
+          <th class="im-num">Delivered</th><th class="im-num">In Whse 2</th><th class="im-num">In Whse 1</th><th class="im-num">Used (MRIF)</th><th class="im-num">Remaining</th><th style="min-width:100px">% left</th><th class="im-num">Remaining (m)</th><th class="im-num">Value (PHP)</th></tr></thead>
+        <tbody id="w2Body"><tr><td colspan="12" class="erp-empty">Loading...</td></tr></tbody>
+      </table>
+    </div>
+    <div class="form-text mt-2">Quantities are in <b>Length</b> (busbar: 1 Length = 6,000 mm = 6 m). <b>Transfer to Whse 1</b> only records the movement from Warehouse 2 — the real stock deduction is the <b>MRIF</b>, which you enter here under <b>MRIF used</b>. Whse 1 = transferred − used. Remaining = Whse 2 + Whse 1. Value is based on the line's total cost (PHP). Click a row for the transfer and usage history.</div>
+  </div>
+
+  <!-- ===== PANE: MRR-based ===== -->
+  <div id="imPaneMrr" class="d-none">
   <div class="im-kpis">
     <div class="im-kpi"><div class="l">Imported items</div><div class="v" id="imKpiItems">—</div></div>
     <div class="im-kpi"><div class="l">Imported MRRs</div><div class="v" id="imKpiDocs">—</div></div>
@@ -104,6 +146,57 @@
   <div class="form-text mt-2">
     <b>Imported In</b> = qty received on MRRs marked <i>Imported</i>. <b>Out</b> = all issues (MRIF etc.) of those item codes from the date of the first imported receipt onward — the system cannot tell imported units from local units of the same item code. Click a row for the In/Out details.
   </div>
+  </div>
 </div>
+
+<!-- Pull-out modal -->
+<div class="modal fade" id="w2PoModal" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+  <div class="modal-header"><h5 class="modal-title">Transfer to Warehouse 1 (from Warehouse 2)</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    <label class="form-label fw-bold">Item</label>
+    <select id="w2PoLine" class="form-select mb-2" onchange="w2PoHint()"></select>
+    <div id="w2PoBal" class="form-text mb-2"></div>
+    <div class="row g-2">
+      <div class="col-6"><label class="form-label fw-bold">Date</label><input type="date" id="w2PoDate" class="form-control"></div>
+      <div class="col-6"><label class="form-label fw-bold">Qty (Length)</label><input type="number" id="w2PoQty" class="form-control" min="0" step="any"></div>
+    </div>
+    <label class="form-label fw-bold mt-2">Remarks</label><input id="w2PoRemarks" class="form-control" placeholder="optional (e.g. for PRIME, MRIF no.)">
+  </div>
+  <div class="modal-footer"><button class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary" id="w2PoSave" onclick="w2SavePullout()">Save</button></div>
+</div></div></div>
+
+<!-- MRIF usage modal -->
+<div class="modal fade" id="w2UsModal" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+  <div class="modal-header"><h5 class="modal-title">Record usage via MRIF</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    <label class="form-label fw-bold">Item (in Warehouse 1)</label>
+    <select id="w2UsLine" class="form-select mb-2" onchange="w2UsHint()"></select>
+    <div id="w2UsBal" class="form-text mb-2"></div>
+    <div class="row g-2">
+      <div class="col-4"><label class="form-label fw-bold">Date</label><input type="date" id="w2UsDate" class="form-control"></div>
+      <div class="col-4"><label class="form-label fw-bold">Qty (Length)</label><input type="number" id="w2UsQty" class="form-control" min="0" step="any"></div>
+      <div class="col-4"><label class="form-label fw-bold">MRIF No.</label><input id="w2UsMrif" class="form-control" placeholder="MRIF0000000"></div>
+    </div>
+    <label class="form-label fw-bold mt-2">Remarks</label><input id="w2UsRemarks" class="form-control" placeholder="optional">
+  </div>
+  <div class="modal-footer"><button class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-danger" id="w2UsSave" onclick="w2SaveUsage()">Save</button></div>
+</div></div></div>
+
+<!-- Delivery modal -->
+<div class="modal fade" id="w2DelModal" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+  <div class="modal-header"><h5 class="modal-title">Add imported delivery line</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body"><div class="row g-2">
+    <div class="col-6"><label class="form-label fw-bold">PO No.</label><input id="w2DPo" class="form-control" placeholder="PO-17183"></div>
+    <div class="col-6"><label class="form-label fw-bold">Date delivered</label><input type="date" id="w2DDate" class="form-control"></div>
+    <div class="col-5"><label class="form-label fw-bold">Item code</label><input id="w2DCode" class="form-control"></div>
+    <div class="col-7"><label class="form-label fw-bold">Description</label><input id="w2DDesc" class="form-control"></div>
+    <div class="col-4"><label class="form-label fw-bold">Qty</label><input type="number" id="w2DQty" class="form-control" min="0" step="any"></div>
+    <div class="col-4"><label class="form-label fw-bold">UOM</label><input id="w2DUom" class="form-control" value="LENGTH"></div>
+    <div class="col-4"><label class="form-label fw-bold">mm per UOM</label><input type="number" id="w2DMm" class="form-control" value="6000" placeholder="blank if n/a"></div>
+    <div class="col-6"><label class="form-label fw-bold">Line total (PHP)</label><input type="number" id="w2DTotal" class="form-control" step="any"></div>
+    <div class="col-6"><label class="form-label fw-bold">Notes</label><input id="w2DNotes" class="form-control"></div>
+  </div></div>
+  <div class="modal-footer"><button class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary" onclick="w2SaveDelivery()">Save</button></div>
+</div></div></div>
 </body>
 </html>
