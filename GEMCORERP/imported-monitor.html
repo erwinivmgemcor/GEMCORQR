@@ -81,7 +81,7 @@
       <div class="im-kpi"><div class="l">Delivered</div><div class="v" id="w2KpiIn">—</div></div>
       <div class="im-kpi"><div class="l">In Warehouse 2</div><div class="v in" id="w2KpiBal">—</div></div>
       <div class="im-kpi"><div class="l">In Warehouse 1 (transferred)</div><div class="v" style="color:#2563eb" id="w2KpiWh1">—</div></div>
-      <div class="im-kpi"><div class="l">Used (MRIF)</div><div class="v out" id="w2KpiOut">—</div></div>
+      <div class="im-kpi"><div class="l">Used (MRIF, auto)</div><div class="v out" id="w2KpiOut">—</div></div>
       <div class="im-kpi"><div class="l">Remaining value (PHP)</div><div class="v" id="w2KpiVal">—</div></div>
     </div>
     <div class="erp-card" style="padding:16px;margin-bottom:16px;">
@@ -94,7 +94,6 @@
           <select id="w2Stock" class="form-select" onchange="w2Render()"><option value="">All</option><option value="has">With balance</option><option value="zero">Fully used</option><option value="wh1">With stock in Whse 1</option><option value="wh2">With stock in Whse 2</option></select></div>
         <div class="col-md-3 d-flex gap-2 justify-content-end">
           <button class="btn btn-primary" onclick="w2OpenPullout()" title="Record transfer Warehouse 2 to Warehouse 1"><i class="bi bi-truck me-1"></i>Transfer to Whse 1</button>
-          <button class="btn btn-danger" onclick="w2OpenUsage()" title="Record qty used via MRIF"><i class="bi bi-clipboard-minus me-1"></i>MRIF used</button>
           <button class="btn btn-outline-secondary" onclick="w2OpenDelivery()"><i class="bi bi-plus-lg me-1"></i>Delivery</button>
         </div>
       </div>
@@ -102,11 +101,11 @@
     <div class="erp-card" style="padding:0;overflow:auto;">
       <table class="erp-table erp-compact-table">
         <thead><tr><th>Item Code</th><th>Description</th><th>PO</th><th>Date</th>
-          <th class="im-num">Delivered</th><th class="im-num">In Whse 2</th><th class="im-num">In Whse 1</th><th class="im-num">Used (MRIF)</th><th class="im-num">Remaining</th><th style="min-width:100px">% left</th><th class="im-num">Remaining (mm)</th><th class="im-num">Value (PHP)</th></tr></thead>
-        <tbody id="w2Body"><tr><td colspan="12" class="erp-empty">Loading...</td></tr></tbody>
+          <th class="im-num">Delivered</th><th class="im-num">In Whse 2</th><th class="im-num">In Whse 1</th><th class="im-num">Used (MRIF)</th><th class="im-num">Remaining</th><th class="im-num">Normal stock</th><th style="min-width:100px">% left</th><th class="im-num">Remaining (mm)</th><th class="im-num">Value (PHP)</th></tr></thead>
+        <tbody id="w2Body"><tr><td colspan="13" class="erp-empty">Loading...</td></tr></tbody>
       </table>
     </div>
-    <div class="form-text mt-2">Quantities are in <b>Length</b> (busbar: 1 Length = 6,000 mm). <b>Transfer to Whse 1</b> only records the movement from Warehouse 2 — the real stock deduction is the <b>MRIF</b>, which you enter here under <b>MRIF used</b>. Whse 1 = transferred − used. Remaining = Whse 2 + Whse 1. Value is based on the line's total cost (PHP). Click a row for the transfer and usage history.</div>
+    <div class="form-text mt-2">Quantities are in <b>Length</b> (busbar: 1 Length = 6,000 mm). Only the <b>Transfer to Whse 1</b> is entered by hand (record only). <b>Used</b> is automatic from the system on-hand: normal stock is used first, and imported is reduced only after normal is gone (on-hand below the imported delivered qty). Whse 1 = transferred − used; red means MRIF already used more than the transfers recorded. Remaining = Whse 2 + Whse 1. Value uses the line total cost (PHP). Click a row for details.</div>
   </div>
 
   <!-- ===== PANE: MRR-based ===== -->
@@ -163,23 +162,6 @@
     <label class="form-label fw-bold mt-2">Remarks</label><input id="w2PoRemarks" class="form-control" placeholder="optional (e.g. for PRIME, MRIF no.)">
   </div>
   <div class="modal-footer"><button class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary" id="w2PoSave" onclick="w2SavePullout()">Save</button></div>
-</div></div></div>
-
-<!-- MRIF usage modal -->
-<div class="modal fade" id="w2UsModal" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
-  <div class="modal-header"><h5 class="modal-title">Record usage via MRIF</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
-  <div class="modal-body">
-    <label class="form-label fw-bold">Item (in Warehouse 1)</label>
-    <select id="w2UsLine" class="form-select mb-2" onchange="w2UsHint()"></select>
-    <div id="w2UsBal" class="form-text mb-2"></div>
-    <div class="row g-2">
-      <div class="col-4"><label class="form-label fw-bold">Date</label><input type="date" id="w2UsDate" class="form-control"></div>
-      <div class="col-4"><label class="form-label fw-bold">Qty (Length)</label><input type="number" id="w2UsQty" class="form-control" min="0" step="any"></div>
-      <div class="col-4"><label class="form-label fw-bold">MRIF No.</label><input id="w2UsMrif" class="form-control" placeholder="MRIF0000000"></div>
-    </div>
-    <label class="form-label fw-bold mt-2">Remarks</label><input id="w2UsRemarks" class="form-control" placeholder="optional">
-  </div>
-  <div class="modal-footer"><button class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-danger" id="w2UsSave" onclick="w2SaveUsage()">Save</button></div>
 </div></div></div>
 
 <!-- Delivery modal -->
