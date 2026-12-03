@@ -79,26 +79,26 @@ async function agCheckHealth() {
 // ═══════════════════════════════════════════════════════════
 // LOAD
 // ═══════════════════════════════════════════════════════════
-var AG_CACHE_KEY = 'ag_cache_v4', AG_CACHE_MS = 10 * 60 * 1000;   // cache 10 min — para hindi paulit-ulit na basahin ang buong erp_items / history (egress)
+var AG_CACHE_KEY = 'ag_cache_v5', AG_CACHE_MS = 10 * 60 * 1000;   // cache 10 min — para hindi paulit-ulit na basahin ang buong erp_items / history (egress)
 function agCacheGet() {
   try { var o = JSON.parse(sessionStorage.getItem(AG_CACHE_KEY) || 'null'); if (o && Date.now() - o.t < AG_CACHE_MS) return o; } catch (e) {}
   return null;
 }
-function agCacheSet(items, live, mv, warn) {
-  try { sessionStorage.setItem(AG_CACHE_KEY, JSON.stringify({ t: Date.now(), items: items, live: live, mv: mv, warn: warn })); } catch (e) {}
+function agCacheSet(items, live, mv, warn, alloc) {
+  try { sessionStorage.setItem(AG_CACHE_KEY, JSON.stringify({ t: Date.now(), items: items, live: live, mv: mv, warn: warn, alloc: alloc })); } catch (e) {}
 }
 
 async function agLoad(force) {
   var myId = ++AG.loadId;
   var tbody = document.getElementById('agBody');
-  if (tbody) tbody.innerHTML = '<tr><td colspan="11" class="erp-empty"><div class="erp-spinner"></div><div class="mt-2">Loading aging data…</div></td></tr>';
+  if (tbody) tbody.innerHTML = '<tr><td colspan="12" class="erp-empty"><div class="erp-spinner"></div><div class="mt-2">Loading aging data…</div></td></tr>';
   AG.warn = [];
   try {
     var legacy = window.AG_MRR_LEGACY;
     if (!legacy || !legacy.items) throw new Error('aging-mrr-data.js is missing — copy it next to aging-monitor.html');
 
-    var cached = force ? null : agCacheGet(), items, live = [], mv = {};
-    if (cached) { items = cached.items; live = cached.live; mv = cached.mv; AG.warn = cached.warn || []; }
+    var cached = force ? null : agCacheGet(), items, live = [], mv = {}, alloc = [];
+    if (cached) { items = cached.items; live = cached.live; mv = cached.mv; AG.warn = cached.warn || []; alloc = cached.alloc || []; }
     else {
     items = await erpFetchAll('erp_items',
       'select=item_code,description,category,location,base_unit,on_hand,unit_cost' +
@@ -127,7 +127,17 @@ async function agLoad(force) {
         if (k > (mv[r.item_code] || '')) mv[r.item_code] = k;
       });
     } catch (e) { console.warn('[Aging] monthly history unavailable', e); }
-    agCacheSet(items, live, mv, AG.warn);
+    // SOF reservations (allocated − used). Optional: failure must not break the page.
+    try {
+      var arows = await erpFetchAll('erp_sof_allocation_items',
+        'select=id,item_code,sof_no,allocated_qty,used_qty&allocated_qty=gt.0&order=id.asc');
+      alloc = (arows || []).map(function(r) { return { c: r.item_code, s: r.sof_no || '', a: Number(r.allocated_qty || 0), u: Number(r.used_qty || 0) }; });
+    } catch (e) {
+      console.warn('[Aging] SOF allocations unavailable', e);
+      AG.warn.push('SOF allocations could not be loaded, so the Allocation column is not available.');
+      alloc = null;
+    }
+    agCacheSet(items, live, mv, AG.warn, alloc);
     }
 
     if (myId !== AG.loadId) return;
@@ -137,6 +147,12 @@ async function agLoad(force) {
     AG.startN = agDayN(legacy.from);
     AG.items = items || [];
     AG.mv = mv;
+    AG.allocOk = alloc !== null;
+    AG.alloc = {};
+    (alloc || []).forEach(function(r) {
+      var rem = r.a - r.u; if (rem <= 0) return;                     // fully used SOF lines no longer reserve stock
+      (AG.alloc[r.c] || (AG.alloc[r.c] = [])).push({ sof: r.s, alloc: r.a, used: r.u, rem: rem });
+    });
 
     // Merge receipts per item: [{n: dayNumber, q: qty, ref: doc}]
     var rec = {}, liveN = 0;
@@ -167,7 +183,7 @@ async function agLoad(force) {
     console.error('[agLoad]', err);
     var s = document.getElementById('agSummary');
     if (s) { s.className = 'ag-summary bad'; s.innerHTML = '<i class="bi bi-exclamation-triangle-fill"></i><div>Could not load aging data: ' + erpEsc(err.message || err) + '</div>'; }
-    if (tbody) tbody.innerHTML = '<tr><td colspan="11" class="erp-empty text-danger"><i class="bi bi-exclamation-triangle-fill me-2"></i>Failed to load.</td></tr>';
+    if (tbody) tbody.innerHTML = '<tr><td colspan="12" class="erp-empty text-danger"><i class="bi bi-exclamation-triangle-fill me-2"></i>Failed to load.</td></tr>';
   }
 }
 
@@ -198,7 +214,10 @@ function agBuild() {
     });
     var topB = -1; for (var b = 4; b >= 0; b--) if (bq[b] > 0) { topB = b; break; }
     var lm = AG.mv[it.item_code] || '';
+    var sofs = (AG.alloc[it.item_code] || []).slice().sort(function(a, b) { return b.rem - a.rem; });
+    var reserved = sofs.reduce(function(t, x) { return t + x.rem; }, 0);
     return {
+      sofs: sofs, reserved: reserved, avail: oh - reserved,
       code: it.item_code, desc: it.description || '', cat: it.category || '', loc: it.location || '', unit: it.base_unit || '',
       oh: oh, cost: cost, val: oh * cost, layers: layers, bq: bq, bv: bv,
       oldest: oldest, avg: oh > 0 ? wAge / oh : 0, pre: bq[4] > 0, top: topB,
@@ -230,12 +249,16 @@ function agApply() {
   var cat = document.getElementById('agCategory').value;
   var loc = document.getElementById('agLocation').value;
   var withZero = document.getElementById('agZero').checked;
+  var alcEl = document.getElementById('agAlloc'), alc = alcEl ? alcEl.value : '';
 
   AG.base = AG.recs.filter(function(r) {
     if (!withZero && !(r.oh > 0)) return false;
     if (cat && r.cat !== cat) return false;
     if (loc && r.loc !== loc) return false;
     if (q && (r.code + ' ' + r.desc).toLowerCase().indexOf(q) === -1) return false;
+    if (alc === 'sof' && !(r.reserved > 0)) return false;
+    if (alc === 'full' && !(r.reserved > 0 && r.avail <= 0)) return false;
+    if (alc === 'free' && r.reserved > 0) return false;
     return true;
   });
   var bi = AG.bucket ? agBIdx(AG.bucket) : -1;
@@ -262,6 +285,7 @@ function agClear() {
   document.getElementById('agSearch').value = '';
   document.getElementById('agCategory').value = '';
   document.getElementById('agLocation').value = '';
+  var _al = document.getElementById('agAlloc'); if (_al) _al.value = '';
   document.getElementById('agZero').checked = false;
   AG.bucket = ''; AG.sortKey = 'risk'; AG.sortDir = -1;
   agApply();
@@ -294,6 +318,7 @@ function agSortView() {
     else if (k === 'value') r = a.val - b.val;
     else if (k === 'oldest') r = a.oldest - b.oldest;
     else if (k === 'recv') r = a.lastRecv - b.lastRecv;
+    else if (k === 'alloc') r = a.reserved - b.reserved;
     else r = agFocusVal(a) - agFocusVal(b);          // 'risk' / 'focus'
     if (r === 0) r = a.oldest - b.oldest;
     return r * d;
@@ -437,6 +462,33 @@ function agLayerRows(r) {
   return h + '</tbody></table>';
 }
 
+function agAllocCell(r) {
+  if (!AG.allocOk) return '<span class="text-muted" title="SOF allocations could not be loaded">n/a</span>';
+  if (!(r.reserved > 0)) return '<span class="ag-al free" title="No SOF reservation — all on-hand is free to issue">Free</span>' +
+    (r.oh > 0 ? '<div class="ag-al-s">' + erpNum(r.oh) + ' available</div>' : '');
+  var n = r.sofs.length, over = r.reserved > r.oh + 1e-9, full = r.avail <= 1e-9;
+  var cls = over ? 'over' : (full ? 'full' : 'part');
+  var label = over ? 'Over-allocated' : (full ? 'Fully allocated' : 'Allocated');
+  var first = r.sofs[0].sof + (n > 1 ? ' +' + (n - 1) : '');
+  return '<span class="ag-al ' + cls + '" title="' + erpEsc(r.sofs.map(function(x) { return x.sof + ': ' + erpNum(x.rem) + ' reserved'; }).join('\n')) + '">' + label + '</span>' +
+    '<div class="ag-al-s"><b>' + erpNum(r.reserved) + '</b> reserved · ' + (r.avail > 0 ? erpNum(r.avail) + ' free' : '0 free') + '</div>' +
+    '<div class="ag-al-s">SOF ' + erpEsc(first) + '</div>';
+}
+
+function agSofRows(r) {
+  if (!AG.allocOk) return '';
+  if (!r.sofs.length) return '<div class="ag-lay-note" style="margin:8px 0 0"><b>SOF allocation:</b> none — this stock is not reserved for any SOF.</div>';
+  var h = '<div class="ag-lay-title">SOF allocation <span class="text-muted fw-normal">— reserved stock cannot be issued to an MRIF without that SOF</span></div>' +
+    '<table class="ag-lay"><thead><tr><th>SOF No.</th><th class="text-end">Allocated</th><th class="text-end">Used</th><th class="text-end">Still Reserved</th></tr></thead><tbody>';
+  r.sofs.forEach(function(x) {
+    h += '<tr><td><b>' + erpEsc(x.sof || '—') + '</b></td><td class="text-end">' + erpNum(x.alloc) + '</td><td class="text-end">' + erpNum(x.used) +
+      '</td><td class="text-end fw-bold">' + erpNum(x.rem) + ' <span class="text-muted fw-normal small">' + erpEsc(r.unit) + '</span></td></tr>';
+  });
+  h += '<tr><td><b>Total</b></td><td></td><td></td><td class="text-end fw-bold">' + erpNum(r.reserved) + '</td></tr>';
+  h += '<tr><td colspan="3">On-hand ' + erpNum(r.oh) + ' − reserved ' + erpNum(r.reserved) + ' = <b>Available (free)</b></td><td class="text-end fw-bold ' + (r.avail < 0 ? 'text-danger' : '') + '">' + erpNum(r.avail) + '</td></tr>';
+  return h + '</tbody></table>';
+}
+
 function agToggle(code) { AG.open[code] = !AG.open[code]; agRender(); }
 
 function agRender() {
@@ -452,7 +504,7 @@ function agRender() {
   });
 
   if (!total) {
-    tbody.innerHTML = '<tr><td colspan="11" class="erp-empty"><i class="bi bi-inbox fs-3 d-block mb-2"></i>No items match the current filters.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="12" class="erp-empty"><i class="bi bi-inbox fs-3 d-block mb-2"></i>No items match the current filters.</td></tr>';
     document.getElementById('agPager').innerHTML = '';
     return;
   }
@@ -469,6 +521,7 @@ function agRender() {
       '<td><i class="bi bi-chevron-' + (open ? 'down' : 'right') + ' ag-chev"></i><a class="ag-item-link" href="item-in-out.html?code=' + encodeURIComponent(r.code) + '" onclick="event.stopPropagation()" title="View Item In &amp; Out">' + erpEsc(r.code) + '</a></td>' +
       '<td><div class="ag-desc" title="' + erpEsc(r.desc) + '">' + erpEsc(r.desc || '—') + '</div><div class="ag-cat-s">' + erpEsc(r.cat || '') + '</div></td>' +
       '<td class="text-end fw-bold">' + erpNum(r.oh) + ' <span class="text-muted fw-normal small">' + erpEsc(r.unit) + '</span></td>' +
+      '<td>' + agAllocCell(r) + '</td>' +
       '<td class="text-end fw-bold">' + (r.cost ? agPeso(r.val) : '<span class="text-warning" title="No unit cost">—</span>') + '</td>' +
       '<td>' + agMix(r) + '</td>' +
       '<td class="text-end fw-bold">' + (r.cost ? (fv > 0 ? agPeso(fv) : '<span class="text-muted fw-normal">–</span>') : '—') + '</td>' +
@@ -477,7 +530,7 @@ function agRender() {
       '<td class="ag-date' + (r.lastIss ? '' : ' none') + '">' + (r.lastIss ? AG_MN[+r.lastIss.slice(5, 7) - 1] + ' ' + r.lastIss.slice(0, 4) : '—') + '</td>' +
       '<td class="text-center">' + agBadge(r) + '</td>' +
     '</tr>';
-    if (open) html += '<tr class="ag-detail"><td></td><td colspan="10">' + agLayerRows(r) +
+    if (open) html += '<tr class="ag-detail"><td></td><td colspan="11">' + agLayerRows(r) + agSofRows(r) +
       '<div class="ag-lay-note">FIFO: the oldest receipts are assumed used first, so the stock on hand is taken from the newest receipts.</div></td></tr>';
   }
   tbody.innerHTML = html;
@@ -503,11 +556,12 @@ function agExport() {
   function q(x) { return '"' + String(x == null ? '' : x).replace(/"/g, '""') + '"'; }
   function iso(n) { return n ? new Date(n * 86400000).toISOString().slice(0, 10) : ''; }
   var head = ['Item Code', 'Description', 'Category', 'Location', 'Unit', 'On-Hand', 'Unit Cost', 'Stock Value',
-    'Oldest Stock (days)', 'Avg Age (days)', 'Last Received', 'Last Issued (YYYY-MM)', 'Status (oldest stock)'];
+    'Reserved for SOF', 'Available (free)', 'SOF No(s)', 'Oldest Stock (days)', 'Avg Age (days)', 'Last Received', 'Last Issued (YYYY-MM)', 'Status (oldest stock)'];
   AG_BUCKETS.forEach(function(b) { head.push(b.t + ' Qty'); head.push(b.t + ' Value'); });
   var lines = [head.map(q).join(',')];
   rows.forEach(function(r) {
     var line = [r.code, r.desc, r.cat, r.loc, r.unit, r.oh, r.cost, r.val.toFixed(2),
+      r.reserved, r.avail, r.sofs.map(function(x) { return x.sof + ' (' + x.rem + ')'; }).join('; '),
       r.oh > 0 ? Math.round(r.oldest) : '', r.oh > 0 ? Math.round(r.avg) : '', iso(r.lastRecv), r.lastIss, r.top >= 0 ? AG_BUCKETS[r.top].t : ''];
     for (var i = 0; i < 5; i++) { line.push(r.bq[i]); line.push(r.bv[i].toFixed(2)); }
     lines.push(line.map(q).join(','));

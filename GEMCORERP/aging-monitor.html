@@ -141,6 +141,12 @@
       </select>
       <select id="agCategory" class="erp-select" onchange="agApply()"><option value="">All Categories</option></select>
       <select id="agLocation" class="erp-select" onchange="agApply()"><option value="">All Locations</option></select>
+      <select id="agAlloc" class="erp-select" onchange="agApply()" title="Filter by SOF allocation">
+        <option value="">All Allocation</option>
+        <option value="sof">Has SOF reservation</option>
+        <option value="full">Fully allocated (0 free)</option>
+        <option value="free">Free (no SOF)</option>
+      </select>
       <button class="erp-btn-clear" onclick="agClear()"><i class="bi bi-x-lg"></i> Clear</button>
       <button class="erp-btn-outline-dark" onclick="agExport()" title="Download the list below as CSV"><i class="bi bi-file-earmark-excel"></i> Export CSV</button>
     </div>
@@ -166,8 +172,9 @@
           <tr>
             <th style="width:3%">#</th>
             <th style="width:11%" class="ag-sort" onclick="agSort('code')">Item Code <i class="bi" data-s="code"></i></th>
-            <th style="width:21%">Description</th>
+            <th style="width:17%">Description</th>
             <th style="width:8%" class="text-end ag-sort" onclick="agSort('onhand')">On-Hand <i class="bi" data-s="onhand"></i></th>
+            <th style="width:10%" class="ag-sort" onclick="agSort('alloc')" title="Stock reserved for SOF (allocated − used) and what is still free to issue">Allocation <i class="bi" data-s="alloc"></i></th>
             <th style="width:9%" class="text-end ag-sort" onclick="agSort('value')">Stock Value <i class="bi" data-s="value"></i></th>
             <th style="width:11%" title="Share of the item's stock value in each age bucket">Age Mix</th>
             <th style="width:9%" class="text-end ag-sort" onclick="agSort('focus')"><span id="agFocusHead">Aged Value (90+ d)</span> <i class="bi" data-s="focus"></i></th>
@@ -178,7 +185,7 @@
           </tr>
         </thead>
         <tbody id="agBody">
-          <tr><td colspan="11" class="erp-empty"><div class="erp-spinner"></div><div class="mt-2">Loading...</div></td></tr>
+          <tr><td colspan="12" class="erp-empty"><div class="erp-spinner"></div><div class="mt-2">Loading...</div></td></tr>
         </tbody>
       </table>
     </div>
