@@ -53,7 +53,7 @@ function hdRange(a, b) {       // 'Nov 10 – Nov 21, 2026' (or one date when bo
   var da = hdDate(a), db = hdDate(b);
   return (da && db && da.getFullYear() === db.getFullYear()) ? hdShort(a) + ' – ' + hdFmt(b) : hdFmt(a) + ' – ' + hdFmt(b);
 }
-function hdArList(ars) { var a = Object.keys(ars).sort(function (x, y) { return Number(x) - Number(y); }); return a.length <= 3 ? a.join(', ') : a.slice(0, 3).join(', ') + ' +' + (a.length - 3); }
+function hdArList(ars) { var a = Object.keys(ars).sort(function (x, y) { return Number(y) - Number(x); }); return a.length <= 3 ? a.join(', ') : a.slice(0, 3).join(', ') + ' +' + (a.length - 3); }
 function hdToday() { var d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
 function hdTodayIso() { var d = hdToday(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 function hdDays(a, b) { return Math.round((b - a) / 86400000); }
@@ -149,16 +149,18 @@ function hdLineHay(l) {
   return [l.sof, l.client, l.ar_no, l.supplier, l.desc, l.item_no, l.pt ? l.pt.pt_no : '', l.rets.map(function (r) { return r.dr_no; }).join(' ')].join(' ').toLowerCase();
 }
 function hdMatchStatus(st) { return HD.status === 'all' || (HD.status === 'open' ? st !== 'COMPLETED' : st === HD.status); }
-function hdSofSort(a, b) {
+function hdLatestAr(g) { var m = 0; Object.keys(g.ars).forEach(function (k) { if (Number(k) > m) m = Number(k); }); return m; }
+function hdSofSort(a, b) {   // open SOFs first; newest AR on top
   var ao = a.status === 'COMPLETED' ? 1 : 0, bo = b.status === 'COMPLETED' ? 1 : 0;
   if (ao !== bo) return ao - bo;
-  if (!ao) { var d = (b.oldest || 0) - (a.oldest || 0); if (d) return d; }
+  var d = String(b.to || '').localeCompare(String(a.to || '')); if (d) return d;
+  d = hdLatestAr(b) - hdLatestAr(a); if (d) return d;
   return String(b.sof).localeCompare(String(a.sof), undefined, { numeric: true });
 }
-function hdLineSort(a, b) {
+function hdLineSort(a, b) {  // open items first; newest AR on top
   var ao = a.status === 'COMPLETED' ? 1 : 0, bo = b.status === 'COMPLETED' ? 1 : 0;
   if (ao !== bo) return ao - bo;
-  if (!ao) { var d = (b.daysOut || 0) - (a.daysOut || 0); if (d) return d; }
+  var d = String(b.ar_date || '').localeCompare(String(a.ar_date || '')); if (d) return d;
   return (Number(b.ar_no) - Number(a.ar_no)) || (a.line_no - b.line_no);
 }
 function hdSuppliers() { var s = {}; HD.lines.forEach(function (l) { s[l.supplier] = 1; }); return Object.keys(s).sort(); }
@@ -346,7 +348,7 @@ function hdRetFill() {   // supplier + SOF + AR dropdowns
   open.filter(function (l) { return l.supplier === HD.ret.supplier && (HD.ret.sof === '' || l.sof === HD.ret.sof); }).forEach(function (l) {
     var a = ars[l.ar_no] = ars[l.ar_no] || { ar: l.ar_no, date: l.ar_date, pend: 0 }; a.pend += l.pending;
   });
-  var an = Object.keys(ars).sort(function (a, b) { return Number(a) - Number(b); });
+  var an = Object.keys(ars).sort(function (a, b) { return Number(b) - Number(a); });
   if (HD.ret.ar !== '' && an.indexOf(String(HD.ret.ar)) === -1) HD.ret.ar = '';
   hdId('hdRetAr').innerHTML = '<option value="">All ARs (grouped below)</option>' + an.map(function (k) {
     var a = ars[k]; return '<option value="' + hdEsc(k) + '"' + (String(HD.ret.ar) === k ? ' selected' : '') + '>AR ' + hdEsc(k) + (a.date ? ' · ' + hdEsc(hdShort(a.date)) : '') + ' · ' + hdNum(a.pend) + ' pending</option>';
@@ -356,7 +358,7 @@ function hdRetVisible() {
   var q = HD.ret.q.toLowerCase().trim();
   return hdRetOpenLines().filter(function (l) {
     return l.supplier === HD.ret.supplier && (HD.ret.sof === '' || l.sof === HD.ret.sof) && (HD.ret.ar === '' || String(l.ar_no) === String(HD.ret.ar)) && (!q || hdLineHay(l).indexOf(q) !== -1);
-  }).sort(function (a, b) { return String(b.sof).localeCompare(String(a.sof), undefined, { numeric: true }) || (Number(a.ar_no) - Number(b.ar_no)) || (a.line_no - b.line_no); });
+  }).sort(function (a, b) { return String(b.sof).localeCompare(String(a.sof), undefined, { numeric: true }) || (Number(b.ar_no) - Number(a.ar_no)) || (a.line_no - b.line_no); });
 }
 function hdRetSupplierChanged() { HD.ret.supplier = hdId('hdRetSupplier').value; HD.ret.sof = ''; HD.ret.ar = ''; hdRetFill(); hdRetDraw(); }
 function hdRetSofChanged() { HD.ret.sof = hdId('hdRetSof').value; HD.ret.ar = ''; hdRetFill(); hdRetDraw(); }
@@ -571,7 +573,7 @@ function hdOpenAct(kind, key) {
       hdKv('Last Received', hdEsc(g.last ? hdFmt(g.last) : '—')) + hdKv('Sent', hdNum(g.sent)) + hdKv('Returned', hdNum(g.returned)) + hdKv('Pending', hdNum(g.pending)) +
       hdKv('Oldest pending', g.pending > 0 && g.oldest != null ? g.oldest + ' days' : '—') + hdKv('Progress', g.pct + '%') + hdKv('Status', hdBadge(g.status)) + '</div>' +
       '<h6 class="hd-act-h">Released to supplier (AR)</h6><div class="erp-table-wrap"><table class="erp-table hd-sub"><thead><tr><th>AR No.</th><th>Supplier</th><th>Date Delivered</th><th>PT No.</th><th class="text-end">Items</th><th class="text-end">Sent</th><th class="text-end">Returned</th><th class="text-end">Pending</th><th></th></tr></thead><tbody>' +
-      Object.keys(arMap).sort(function (a, b) { return Number(a) - Number(b); }).map(function (k) {
+      Object.keys(arMap).sort(function (a, b) { return Number(b) - Number(a); }).map(function (k) {
         var a = arMap[k], has = a.pt && a.pt.pt_no;
         return '<tr><td><b>' + hdEsc(a.ar_no) + '</b></td><td>' + hdEsc(a.supplier) + '</td><td>' + hdEsc(hdFmt(a.date)) + '</td><td>' + (has ? hdEsc(a.pt.pt_no) : '—') + '</td><td class="text-end">' + a.n + '</td><td class="text-end">' + hdNum(a.sent) + '</td><td class="text-end">' + hdNum(a.ret) + '</td><td class="text-end"><b>' + hdNum(a.pend) + '</b></td><td class="text-end">' +
           (can ? (a.pend > 0 ? '<button type="button" class="btn btn-sm btn-primary hd-act" data-a="returnar" data-sof="' + hdEsc(g.sof) + '" data-v="' + a.ar_no + '" onclick="hdActRun(this)"><i class="bi bi-box-arrow-in-down"></i> Record Return</button> ' : '') + '<button type="button" class="btn btn-sm btn-outline-secondary hd-act" data-a="pt" data-v="' + a.ar_no + '" onclick="hdActRun(this)"><i class="bi bi-arrow-left-right"></i> ' + (has ? 'Edit' : 'Add') + ' PT</button>' : '') + '</td></tr>';
