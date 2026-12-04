@@ -67,6 +67,18 @@ document.addEventListener('DOMContentLoaded', function() {
   agLoad();
 });
 
+async function agCheckHealth() {
+  var badge = document.getElementById('erpHealthBadge');
+  if (!badge) return;
+  var text = document.getElementById('erpHealthText');
+  var dot = badge.querySelector('.dot');
+  try {
+    var r = await erpHealthCheck();
+    if (r.success) { dot.className = 'dot dot-ok'; text.textContent = 'Connected (' + r.latency + 'ms)'; }
+    else { dot.className = 'dot dot-error'; text.textContent = 'Offline'; }
+  } catch (e) { dot.className = 'dot dot-error'; text.textContent = 'Error'; }
+}
+
 // ═══════════════════════════════════════════════════════════
 // LOAD
 // ═══════════════════════════════════════════════════════════
