@@ -166,24 +166,31 @@
         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
       </div>
       <div class="modal-body">
+        <div class="hd-steps">
+          <span><b>1</b> Type the DR No. from the supplier’s delivery receipt</span>
+          <span><b>2</b> Pick the AR the delivery belongs to</span>
+          <span><b>3</b> Type the qty received per item, or press <u>All</u> if complete</span>
+          <span><b>4</b> Check the summary, then Save</span>
+        </div>
         <div class="row g-2 mb-3">
           <div class="col-md-3"><label class="form-label small fw-bold" for="hdRetDr">DR No. (Delivery Receipt) <span class="text-danger">*</span></label><input type="text" id="hdRetDr" class="form-control" maxlength="40" autocomplete="off"></div>
-          <div class="col-md-3"><label class="form-label small fw-bold" for="hdRetDate">Date Received <span class="text-danger">*</span></label><input type="date" id="hdRetDate" class="form-control"></div>
-          <div class="col-md-3"><label class="form-label small fw-bold" for="hdRetSupplier">Supplier</label><select id="hdRetSupplier" class="form-select" onchange="hdRetSupplierChanged()"></select></div>
-          <div class="col-md-3"><label class="form-label small fw-bold" for="hdRetSof">SOF</label><select id="hdRetSof" class="form-select" onchange="hdRetSofChanged()"></select></div>
+          <div class="col-md-2"><label class="form-label small fw-bold" for="hdRetDate">Date Received <span class="text-danger">*</span></label><input type="date" id="hdRetDate" class="form-control"></div>
+          <div class="col-md-2"><label class="form-label small fw-bold" for="hdRetSupplier">Supplier</label><select id="hdRetSupplier" class="form-select" onchange="hdRetSupplierChanged()"></select></div>
+          <div class="col-md-2"><label class="form-label small fw-bold" for="hdRetSof">SOF</label><select id="hdRetSof" class="form-select" onchange="hdRetSofChanged()"></select></div>
+          <div class="col-md-3"><label class="form-label small fw-bold" for="hdRetAr">AR (Release to Supplier)</label><select id="hdRetAr" class="form-select" onchange="hdRetArChanged()"></select></div>
         </div>
         <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
           <input type="text" id="hdRetSearch" class="form-control form-control-sm" style="max-width:300px" placeholder="Filter items…" oninput="hdRetSearchChanged()">
-          <button class="btn btn-sm btn-outline-secondary" onclick="hdRetFillAll()"><i class="bi bi-check2-all"></i> Fill all pending</button>
-          <button class="btn btn-sm btn-light" onclick="hdRetClearAll()">Clear quantities</button>
-          <span class="small ms-auto" id="hdRetInfo"></span>
+          <button class="btn btn-sm btn-light" onclick="hdRetClearAll()"><i class="bi bi-eraser"></i> Clear all entries</button>
+          <span class="small text-muted ms-auto">Each AR has its own “Receive all” button, so only that AR is filled.</span>
         </div>
         <div class="erp-table-wrap hd-ret-wrap">
           <table class="erp-table hd-sub" style="font-size:.85rem">
-            <thead><tr><th>SOF</th><th>AR No.</th><th>Item Description</th><th class="text-end">Sent</th><th class="text-end">Returned</th><th class="text-end">Pending</th><th style="width:120px">Qty returned now</th></tr></thead>
+            <thead><tr><th>Item Description</th><th class="text-end">Sent</th><th class="text-end">Returned</th><th class="text-end">Pending</th><th style="width:190px">Qty received now</th></tr></thead>
             <tbody id="hdRetBody"></tbody>
           </table>
         </div>
+        <div class="hd-sum" id="hdRetInfo"></div>
         <div class="mt-3"><label class="form-label small fw-bold" for="hdRetNotes">Remarks <span class="text-muted fw-normal">(optional)</span></label><input type="text" id="hdRetNotes" class="form-control" maxlength="200" placeholder="e.g. 2 pcs rejected, to be re-dipped"></div>
       </div>
       <div class="modal-footer">

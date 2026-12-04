@@ -319,7 +319,7 @@ function hdRenderItems(rows) {
 }
 
 // ═══════════════ RECORD RETURN (TR) ═══════════════
-function hdOpenReturn(sof, lineKey) {
+function hdOpenReturn(sof, lineKey, ar) {
   if (!HD.canEdit || HD.setup) return;
   var open = HD.lines.filter(function (l) { return l.pending > 0; });
   if (!open.length) return hdToast('Nothing is pending — all items have been returned.');
@@ -327,13 +327,13 @@ function hdOpenReturn(sof, lineKey) {
   var sofLines = sof !== '' && sof != null ? open.filter(function (l) { return l.sof === sof; }) : [];
   var supplier = target ? target.supplier : (sofLines[0] ? sofLines[0].supplier : (HD.supplier || ''));
   if (!supplier) { var cnt = {}; open.forEach(function (l) { cnt[l.supplier] = (cnt[l.supplier] || 0) + 1; }); supplier = Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a]; })[0]; }
-  HD.ret = { supplier: supplier, sof: (sof == null ? '' : sof), q: '', qty: {}, focus: target ? target.key : '' };
+  HD.ret = { supplier: supplier, sof: (sof == null ? '' : sof), ar: target ? String(target.ar_no) : (ar ? String(ar) : ''), q: '', qty: {}, focus: target ? target.key : '', groups: [] };
   hdId('hdRetDr').value = ''; hdId('hdRetDate').value = hdTodayIso(); hdId('hdRetNotes').value = ''; hdId('hdRetSearch').value = '';
   hdRetFill(); hdRetDraw(); hdModal('hdRetModal');
   setTimeout(function () { if (HD.ret && HD.ret.focus) { var el = document.querySelector('#hdRetBody input[data-key="' + HD.ret.focus + '"]'); if (el) { el.focus(); el.scrollIntoView({ block: 'center' }); } } else hdId('hdRetDr').focus(); }, 350);
 }
 function hdRetOpenLines() { return HD.lines.filter(function (l) { return l.pending > 0; }); }
-function hdRetFill() {   // supplier + SOF dropdowns
+function hdRetFill() {   // supplier + SOF + AR dropdowns
   var open = hdRetOpenLines(), sup = {}; open.forEach(function (l) { sup[l.supplier] = 1; });
   var names = Object.keys(sup).sort();
   if (names.indexOf(HD.ret.supplier) === -1) HD.ret.supplier = names[0] || '';
@@ -342,35 +342,88 @@ function hdRetFill() {   // supplier + SOF dropdowns
   var sn = Object.keys(sofs).sort(function (a, b) { return String(b).localeCompare(String(a), undefined, { numeric: true }); });
   if (HD.ret.sof !== '' && sn.indexOf(HD.ret.sof) === -1) HD.ret.sof = '';
   hdId('hdRetSof').innerHTML = '<option value="">All SOFs</option>' + sn.map(function (s) { return '<option value="' + hdEsc(s) + '"' + (s === HD.ret.sof ? ' selected' : '') + '>' + hdEsc(s || '(No SOF)') + '</option>'; }).join('');
+  var ars = {};
+  open.filter(function (l) { return l.supplier === HD.ret.supplier && (HD.ret.sof === '' || l.sof === HD.ret.sof); }).forEach(function (l) {
+    var a = ars[l.ar_no] = ars[l.ar_no] || { ar: l.ar_no, date: l.ar_date, pend: 0 }; a.pend += l.pending;
+  });
+  var an = Object.keys(ars).sort(function (a, b) { return Number(a) - Number(b); });
+  if (HD.ret.ar !== '' && an.indexOf(String(HD.ret.ar)) === -1) HD.ret.ar = '';
+  hdId('hdRetAr').innerHTML = '<option value="">All ARs (grouped below)</option>' + an.map(function (k) {
+    var a = ars[k]; return '<option value="' + hdEsc(k) + '"' + (String(HD.ret.ar) === k ? ' selected' : '') + '>AR ' + hdEsc(k) + (a.date ? ' · ' + hdEsc(hdShort(a.date)) : '') + ' · ' + hdNum(a.pend) + ' pending</option>';
+  }).join('');
 }
 function hdRetVisible() {
   var q = HD.ret.q.toLowerCase().trim();
   return hdRetOpenLines().filter(function (l) {
-    return l.supplier === HD.ret.supplier && (HD.ret.sof === '' || l.sof === HD.ret.sof) && (!q || hdLineHay(l).indexOf(q) !== -1);
+    return l.supplier === HD.ret.supplier && (HD.ret.sof === '' || l.sof === HD.ret.sof) && (HD.ret.ar === '' || String(l.ar_no) === String(HD.ret.ar)) && (!q || hdLineHay(l).indexOf(q) !== -1);
   }).sort(function (a, b) { return String(b.sof).localeCompare(String(a.sof), undefined, { numeric: true }) || (Number(a.ar_no) - Number(b.ar_no)) || (a.line_no - b.line_no); });
 }
-function hdRetSupplierChanged() { HD.ret.supplier = hdId('hdRetSupplier').value; HD.ret.sof = ''; hdRetFill(); hdRetDraw(); }
-function hdRetSofChanged() { HD.ret.sof = hdId('hdRetSof').value; hdRetDraw(); }
+function hdRetSupplierChanged() { HD.ret.supplier = hdId('hdRetSupplier').value; HD.ret.sof = ''; HD.ret.ar = ''; hdRetFill(); hdRetDraw(); }
+function hdRetSofChanged() { HD.ret.sof = hdId('hdRetSof').value; HD.ret.ar = ''; hdRetFill(); hdRetDraw(); }
+function hdRetArChanged() { HD.ret.ar = hdId('hdRetAr').value; hdRetDraw(); }
 function hdRetSearchChanged() { HD.ret.q = hdId('hdRetSearch').value; hdRetDraw(); }
 function hdRetDraw() {
-  var rows = hdRetVisible();
-  hdId('hdRetBody').innerHTML = rows.length ? rows.map(function (l) {
-    var v = HD.ret.qty[l.key] != null ? HD.ret.qty[l.key] : '';
-    return '<tr class="' + (Number(v) > 0 ? 'hd-picked' : '') + '"><td>' + hdEsc(l.sof || '—') + '</td><td>' + hdEsc(l.ar_no) + '</td><td class="hd-desc">' + hdEsc(l.desc) + '</td>' +
-      '<td class="text-end">' + hdNum(l.qty) + '</td><td class="text-end">' + hdNum(l.returned) + '</td><td class="text-end"><b>' + hdNum(l.pending) + '</b></td>' +
-      '<td><input type="number" class="form-control form-control-sm hd-qty" min="0" max="' + l.pending + '" step="any" data-key="' + hdEsc(l.key) + '" value="' + hdEsc(v) + '" oninput="hdRetQty(this)" placeholder="0"></td></tr>';
-  }).join('') : '<tr><td colspan="7" class="erp-empty text-muted">No pending items for this selection.</td></tr>';
+  var rows = hdRetVisible(), groups = [], gi = {};
+  rows.forEach(function (l) {
+    var k = l.sof + '|' + l.ar_no;
+    if (!(k in gi)) { gi[k] = groups.length; groups.push({ sof: l.sof, ar: l.ar_no, date: l.ar_date, lines: [] }); }
+    groups[gi[k]].lines.push(l);
+  });
+  HD.ret.groups = groups;
+  hdId('hdRetBody').innerHTML = groups.length ? groups.map(function (g, i) {
+    var pend = g.lines.reduce(function (a, l) { return a + l.pending; }, 0);
+    var head = '<tr class="hd-grp"><td colspan="3"><b>AR ' + hdEsc(g.ar) + '</b>' + (g.sof ? ' &nbsp;·&nbsp; SOF ' + hdEsc(g.sof) : '') + (g.date ? ' &nbsp;·&nbsp; released ' + hdEsc(hdShort(g.date)) : '') +
+      ' &nbsp;·&nbsp; ' + g.lines.length + ' item' + (g.lines.length === 1 ? '' : 's') + ' &nbsp;·&nbsp; ' + hdNum(pend) + ' pending</td>' +
+      '<td class="text-end"><span class="hd-grp-sel" id="hdGrpSel' + i + '"></span></td>' +
+      '<td class="text-end hd-nowrap"><button type="button" class="btn btn-sm btn-success" onclick="hdRetFillGrp(' + i + ')"><i class="bi bi-check2-all"></i> Receive all of AR ' + hdEsc(g.ar) + '</button> ' +
+      '<button type="button" class="btn btn-sm btn-light" onclick="hdRetClearGrp(' + i + ')">Clear</button></td></tr>';
+    return head + g.lines.map(function (l) {
+      var v = HD.ret.qty[l.key] != null ? HD.ret.qty[l.key] : '';
+      return '<tr class="' + (Number(v) > 0 ? 'hd-picked' : '') + '"><td class="hd-desc">' + hdEsc(l.desc) + '</td>' +
+        '<td class="text-end">' + hdNum(l.qty) + '</td><td class="text-end">' + hdNum(l.returned) + '</td><td class="text-end"><b>' + hdNum(l.pending) + '</b></td>' +
+        '<td><div class="d-flex gap-1"><input type="number" class="form-control form-control-sm hd-qty" min="0" max="' + l.pending + '" step="any" data-key="' + hdEsc(l.key) + '" value="' + hdEsc(v) + '" oninput="hdRetQty(this)" onkeydown="hdRetKey(event, this)" placeholder="0">' +
+        '<button type="button" class="btn btn-sm btn-outline-success hd-all" title="Receive the full pending qty (' + hdNum(l.pending) + ')" onclick="hdRetFillOne(this)" data-key="' + hdEsc(l.key) + '">All</button></div></td></tr>';
+    }).join('');
+  }).join('') : '<tr><td colspan="5" class="erp-empty text-muted">No pending items for this selection.</td></tr>';
   hdRetInfo();
 }
 function hdRetQty(el) {
   HD.ret.qty[el.dataset.key] = el.value; el.closest('tr').classList.toggle('hd-picked', Number(el.value) > 0); hdRetInfo();
 }
-function hdRetInfo() {
-  var n = 0, pcs = 0; Object.keys(HD.ret.qty).forEach(function (k) { var v = Number(HD.ret.qty[k]); if (v > 0) { n++; pcs += v; } });
-  hdId('hdRetInfo').innerHTML = n ? '<b>' + n + '</b> item' + (n === 1 ? '' : 's') + ' · <b>' + hdNum(pcs) + '</b> pcs to record' : 'Enter the quantity returned for each item on the TR.';
+function hdRetKey(ev, el) {   // Enter = jump to the next quantity box
+  if (ev.key !== 'Enter') return; ev.preventDefault();
+  var all = Array.prototype.slice.call(document.querySelectorAll('#hdRetBody input.hd-qty')), i = all.indexOf(el);
+  if (all[i + 1]) { all[i + 1].focus(); all[i + 1].select(); }
 }
-function hdRetFillAll() { hdRetVisible().forEach(function (l) { HD.ret.qty[l.key] = String(l.pending); }); hdRetDraw(); }
-function hdRetClearAll() { hdRetVisible().forEach(function (l) { delete HD.ret.qty[l.key]; }); hdRetDraw(); }
+function hdRetFillOne(btn) {
+  var l = HD.lines.filter(function (x) { return x.key === btn.dataset.key; })[0]; if (!l) return;
+  HD.ret.qty[l.key] = String(l.pending);
+  var inp = btn.parentNode.querySelector('input'); inp.value = l.pending; hdRetQty(inp);
+}
+function hdRetFillGrp(i) { var g = HD.ret.groups[i]; if (!g) return; g.lines.forEach(function (l) { HD.ret.qty[l.key] = String(l.pending); }); hdRetDraw(); }
+function hdRetClearGrp(i) { var g = HD.ret.groups[i]; if (!g) return; g.lines.forEach(function (l) { delete HD.ret.qty[l.key]; }); hdRetDraw(); }
+function hdRetClearAll() { HD.ret.qty = {}; hdRetDraw(); }
+function hdRetInfo() {
+  var byKey = {}, perAr = {}, order = [], n = 0, pcs = 0;
+  HD.lines.forEach(function (l) { byKey[l.key] = l; });
+  Object.keys(HD.ret.qty).forEach(function (k) {
+    var v = Number(HD.ret.qty[k]), l = byKey[k]; if (!(v > 0) || !l) return;
+    var a = perAr[l.ar_no]; if (!a) { a = perAr[l.ar_no] = { items: 0, pcs: 0 }; order.push(l.ar_no); }
+    a.items++; a.pcs += v; n++; pcs += v;
+  });
+  order.sort(function (a, b) { return Number(a) - Number(b); });
+  var el = hdId('hdRetInfo');
+  if (!n) { el.className = 'hd-sum'; el.innerHTML = 'Nothing entered yet. Type a quantity, or press <b>All</b> on an item.'; }
+  else {
+    el.className = 'hd-sum hd-sum-on';
+    el.innerHTML = '<div class="mb-1"><b>This DR will record ' + n + ' item' + (n === 1 ? '' : 's') + ' · ' + hdNum(pcs) + ' pcs</b></div>' +
+      order.map(function (k) { var a = perAr[k]; return '<span class="hd-sum-ar">AR ' + hdEsc(k) + ': ' + a.items + ' item' + (a.items === 1 ? '' : 's') + ', ' + hdNum(a.pcs) + ' pcs</span>'; }).join('');
+  }
+  (HD.ret.groups || []).forEach(function (g, i) {
+    var c = 0, p = 0; g.lines.forEach(function (l) { var v = Number(HD.ret.qty[l.key]); if (v > 0) { c++; p += v; } });
+    var s = hdId('hdGrpSel' + i); if (s) s.textContent = c ? c + ' item' + (c === 1 ? '' : 's') + ' · ' + hdNum(p) + ' pcs entered' : '';
+  });
+}
 async function hdRetSave() {
   if (!HD.canEdit || !HD.ret) return;
   var dr = hdNorm(hdId('hdRetDr').value), date = hdId('hdRetDate').value, notes = hdNorm(hdId('hdRetNotes').value);
@@ -473,6 +526,7 @@ function hdActGo(fn) {   // close the panel, and open the next dialog only after
 function hdActRun(el) {   // buttons inside the panel
   var a = el.dataset.a, v = el.dataset.v || '', ids = (el.dataset.ids || '').split(',').filter(Boolean);
   if (a === 'return') hdActGo(function () { hdOpenReturn(el.dataset.sof || '', v); });
+  else if (a === 'returnar') hdActGo(function () { hdOpenReturn(el.dataset.sof || '', '', v); });
   else if (a === 'pt') hdActGo(function () { hdOpenPt(v); });
   else if (a === 'edit') hdActGo(function () { hdOpenEdit('entry', ids); });
   else if (a === 'editdr') hdActGo(function () { hdOpenEdit('group', ids); });
@@ -520,14 +574,14 @@ function hdOpenAct(kind, key) {
       Object.keys(arMap).sort(function (a, b) { return Number(a) - Number(b); }).map(function (k) {
         var a = arMap[k], has = a.pt && a.pt.pt_no;
         return '<tr><td><b>' + hdEsc(a.ar_no) + '</b></td><td>' + hdEsc(a.supplier) + '</td><td>' + hdEsc(hdFmt(a.date)) + '</td><td>' + (has ? hdEsc(a.pt.pt_no) : '—') + '</td><td class="text-end">' + a.n + '</td><td class="text-end">' + hdNum(a.sent) + '</td><td class="text-end">' + hdNum(a.ret) + '</td><td class="text-end"><b>' + hdNum(a.pend) + '</b></td><td class="text-end">' +
-          (can ? '<button type="button" class="btn btn-sm btn-outline-secondary hd-act" data-a="pt" data-v="' + a.ar_no + '" onclick="hdActRun(this)"><i class="bi bi-arrow-left-right"></i> ' + (has ? 'Edit' : 'Add') + ' PT</button>' : '') + '</td></tr>';
+          (can ? (a.pend > 0 ? '<button type="button" class="btn btn-sm btn-primary hd-act" data-a="returnar" data-sof="' + hdEsc(g.sof) + '" data-v="' + a.ar_no + '" onclick="hdActRun(this)"><i class="bi bi-box-arrow-in-down"></i> Record Return</button> ' : '') + '<button type="button" class="btn btn-sm btn-outline-secondary hd-act" data-a="pt" data-v="' + a.ar_no + '" onclick="hdActRun(this)"><i class="bi bi-arrow-left-right"></i> ' + (has ? 'Edit' : 'Add') + ' PT</button>' : '') + '</td></tr>';
       }).join('') + '</tbody></table></div><h6 class="hd-act-h">Deliveries from supplier (DR)</h6>';
     html += drOrder.length ? '<div class="erp-table-wrap"><table class="erp-table hd-sub"><thead><tr><th>DR No.</th><th>Date Received</th><th class="text-end">Items</th><th class="text-end">Pcs</th><th>Recorded by</th><th></th></tr></thead><tbody>' +
       drOrder.map(function (d) {
         return '<tr><td><b>' + hdEsc(d.dr) + '</b></td><td>' + hdEsc(hdFmt(d.date)) + '</td><td class="text-end">' + d.items + '</td><td class="text-end">' + hdNum(d.pcs) + '</td><td>' + hdEsc(d.by || '') + '</td><td class="text-end hd-nowrap">' +
           (can ? '<button type="button" class="btn btn-sm btn-outline-secondary hd-act" data-a="editdr" data-ids="' + d.ids.join(',') + '" onclick="hdActRun(this)"><i class="bi bi-pencil"></i> Edit DR</button> <button type="button" class="btn btn-sm btn-outline-danger hd-act" data-a="void" data-ids="' + d.ids.join(',') + '" onclick="hdActRun(this)"><i class="bi bi-x-circle"></i> Void DR</button>' : '') + '</td></tr>';
       }).join('') + '</tbody></table></div><div class="small text-muted mt-1">To change the quantity of one item, click that item’s row and choose Edit.</div>' : '<div class="text-muted small">No delivery received from the supplier yet.</div>';
-    if (can && g.pending > 0) foot = '<button type="button" class="btn btn-primary" data-a="return" data-sof="' + hdEsc(g.sof) + '" data-v="" onclick="hdActRun(this)"><i class="bi bi-box-arrow-in-down"></i> Record Return (DR)</button>';
+    if (can && g.pending > 0) foot = '<button type="button" class="btn btn-primary" data-a="return" data-sof="' + hdEsc(g.sof) + '" data-v="" onclick="hdActRun(this)"><i class="bi bi-box-arrow-in-down"></i> Record Return (all ARs of this SOF)</button>';
   }
   hdId('hdActTitle').textContent = title; hdId('hdActBody').innerHTML = html; hdId('hdActFoot').innerHTML = foot;
   hdModal('hdActModal');
