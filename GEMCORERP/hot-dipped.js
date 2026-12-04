@@ -6,14 +6,14 @@
 //   AR No. = Acknowledgement Receipt (items released from the plant to the supplier)
 //   DR No. = Delivery Receipt (items returned by the supplier)
 //
-// SOURCE: the AR. Every AR (erp_ar_forms / erp_ar_lines) whose Purpose is HOT DIPPED appears here automatically:
+// SOURCE: the AR. Every AR (erp_ar_forms / erp_ar_lines) whose Purpose is FOR HOT DIPPED appears here automatically:
 //   supplier = AR "TO", qty = AR line qty, date delivered = AR date, SOF / client = AR header.
 // ADDED BY THIS MODULE (hot-dipped-monitoring.sql): erp_hotdip_returns (every DR), erp_hotdip_pt (PT per AR).
 // Click any row to open its details and actions (record / edit / void a DR, edit PT No.).
 // MONITORING ONLY — never changes stock, cost, the ledger, or the AR itself.
 // ============================================================
 
-var HD_RE = /hot[\s\-_.]*dip|\bhdg\b/i;          // Purpose text that means "hot dipped" (HOT DIPPED, HOT-DIP, HOTDIP, HDG ...)
+var HD_RE = /hot[\s\-_.]*dip|\bhdg\b/i;          // Standard value is FOR HOT DIPPED; older spellings (HOT DIPPED, HOTDIP, HDG ...) are still recognised
 var HD_WARN_DAYS = 14, HD_LATE_DAYS = 21;         // days at the supplier before a pending line turns amber / red (adjust here)
 var HD_STATUS = {
   PENDING:   { t: 'Pending Return', c: '#d97706' },
@@ -144,6 +144,40 @@ function hdGroup(lines) {
   return order;
 }
 
+
+// ═══════════════ CLOSE OLD ITEMS (bulk) ═══════════════
+// For old records that are already done but were never recorded: books the pending qty as returned under DR "AUTO-CLOSED"
+// so they turn COMPLETED. Undo = delete the rows where dr_no = 'AUTO-CLOSED' (see hot-dipped-purpose.sql).
+async function hdCloseOld() {
+  if (!HD.canEdit || HD.setup) return;
+  var ans = window.prompt('Mark as COMPLETED every pending item that is older than how many days?\n\nUse this only for old records that are already done.', '23');
+  if (ans === null) return;
+  var days = parseInt(ans, 10);
+  if (!(days >= 7)) return hdToast('Enter at least 7 days.');
+  var rows = [], ars = {}, sofs = {}, pcs = 0;
+  HD.lines.forEach(function (l) {
+    if (l.pending > 0 && l.daysOut != null && l.daysOut >= days) {
+      rows.push({ ar_no: Number(l.ar_no), line_no: l.line_no, item_desc: l.desc.slice(0, 500), dr_no: 'AUTO-CLOSED', qty: l.pending, date_received: hdTodayIso(),
+        remarks: 'Closed in bulk: old record, already done (older than ' + days + ' days)', created_by: hdUser() });
+      ars[l.ar_no] = 1; sofs[l.sof] = 1; pcs += l.pending;
+    }
+  });
+  if (!rows.length) return hdToast('No pending items older than ' + days + ' days.');
+  var arList = Object.keys(ars).sort(function (a, b) { return Number(b) - Number(a); });
+  if (!window.confirm('Mark as COMPLETED?\n\n' + rows.length + ' item line' + (rows.length === 1 ? '' : 's') + ' · ' + hdNum(pcs) + ' pcs\n' + arList.length + ' AR (' + arList.join(', ') + ')\n' + Object.keys(sofs).length + ' SOF\n\nThey will be recorded as returned under DR "AUTO-CLOSED".')) return;
+  var btn = hdId('hdCloseOldBtn'); if (btn) btn.disabled = true;
+  var saved = 0;
+  try {
+    for (var i = 0; i < rows.length; i += 200) {
+      var part = rows.slice(i, i + 200), res = await erpFetch('erp_hotdip_returns', '', { method: 'POST', body: part });
+      if (!res || res.length !== part.length) throw new Error('Only ' + (res ? res.length : 0) + ' of ' + part.length + ' entries were saved in this batch.');
+      saved += part.length;
+    }
+    hdToast(saved + ' item line' + (saved === 1 ? '' : 's') + ' marked COMPLETED (' + hdNum(pcs) + ' pcs)');
+  } catch (e) { console.error('[HD] close old', e); hdToast('Stopped after ' + saved + ' of ' + rows.length + ': ' + hdErr(e)); }
+  finally { if (btn) btn.disabled = false; await hdLoad(); }
+}
+
 // ═══════════════ FILTERS ═══════════════
 function hdLineHay(l) {
   return [l.sof, l.client, l.ar_no, l.supplier, l.desc, l.item_no, l.pt ? l.pt.pt_no : '', l.rets.map(function (r) { return r.dr_no; }).join(' ')].join(' ').toLowerCase();
@@ -194,6 +228,7 @@ function hdRender() {
   var sel = hdId('hdSupplier'), cur = HD.supplier;
   sel.innerHTML = '<option value="">All suppliers</option>' + hdSuppliers().map(function (s) { return '<option value="' + hdEsc(s) + '"' + (s === cur ? ' selected' : '') + '>' + hdEsc(s) + '</option>'; }).join('');
   hdId('hdReturnBtn').style.display = (HD.canEdit && !HD.setup) ? '' : 'none';
+  var cb = hdId('hdCloseOldBtn'); if (cb) cb.style.display = (HD.canEdit && !HD.setup) ? '' : 'none';
   hdId('hdTabSof').classList.toggle('on', HD.view === 'sof'); hdId('hdTabItem').classList.toggle('on', HD.view === 'item');
   hdId('hdSofWrap').style.display = HD.view === 'sof' ? '' : 'none'; hdId('hdItemWrap').style.display = HD.view === 'item' ? '' : 'none';
   var r = hdCompute(); HD.curSofs = r.sofs || []; HD.curLines = r.items || [];
@@ -232,7 +267,7 @@ function hdRenderNotice() {
   if (HD.setup) msgs.push('<b>Setup needed.</b> Run <code>hot-dipped-monitoring.sql</code> once in the Supabase SQL Editor, then refresh. Until then you can see what was sent, but deliveries (DR) cannot be recorded.');
   if (HD.orphans) msgs.push('<b>' + HD.orphans + ' return entr' + (HD.orphans === 1 ? 'y does' : 'ies do') + ' not match any hot dipped AR line.</b> The AR may have been edited, voided, or its Purpose changed.');
   if (over) msgs.push('<b>' + over + ' item' + (over === 1 ? ' was' : 's were') + ' returned more than the quantity sent.</b> Please check the AR quantity or the DR entry.');
-  if (!msgs.length && !HD.lines.length) msgs.push('<b>No hot dipped AR yet.</b> Create an AR in <a href="ar-form.html">AR (Acknowledgement Receipt)</a> and set the Purpose to <b>HOT DIPPED</b> — it appears here automatically.');
+  if (!msgs.length && !HD.lines.length) msgs.push('<b>No hot dipped AR yet.</b> Create an AR in <a href="ar-form.html">AR (Acknowledgement Receipt)</a> and set the Purpose to <b>FOR HOT DIPPED</b> — it appears here automatically.');
   if (!msgs.length) { s.style.display = 'none'; s.innerHTML = ''; return; }
   s.style.display = ''; s.className = 'hd-summary' + ((HD.setup || over || HD.orphans) ? ' warn' : '');
   s.innerHTML = '<i class="bi ' + ((HD.setup || over || HD.orphans) ? 'bi-exclamation-triangle-fill' : 'bi-info-circle') + '"></i><div>' + msgs.join('<br>') + '</div>';

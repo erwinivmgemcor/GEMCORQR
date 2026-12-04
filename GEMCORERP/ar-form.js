@@ -182,7 +182,7 @@ function arOpenForm(id) {
     var list = f.key === 'to_name' ? ' list="arToList"' : f.key === 'client_name' ? ' list="arClientList"' : '';
     html += '<div class="' + arColFor(f.span) + '"><label class="form-label small fw-bold" for="arF_' + arEsc(f.key) + '">' + arEsc(String(f.label).replace(/:\s*$/, '')) + '</label>' +
       (f.key === 'purpose' ? '<input type="text" class="form-control" id="arF_' + arEsc(f.key) + '" data-key="' + arEsc(f.key) + '" maxlength="300" list="arPurposeList" autocomplete="off" value="' + arEsc(v || '') + '">' +
-          '<div class="form-text"><i class="bi bi-fire"></i> Choose <b>HOT DIPPED</b> to track this AR in Hot Dipped Monitoring.</div>' :
+          '<div class="form-text"><i class="bi bi-fire"></i> Choose <b>FOR HOT DIPPED</b> to track this AR in Hot Dipped Monitoring.</div>' :
         '<input type="text" class="form-control" id="arF_' + arEsc(f.key) + '" data-key="' + arEsc(f.key) + '" maxlength="200"' + list + ' autocomplete="off" value="' + arEsc(v || '') + '"' +
           (f.key === 'jo_no' ? ' oninput="arJoTyped()" onchange="arJoLookup()" onkeydown="if(event.key===\'Enter\'){event.preventDefault();arJoLookup();}"' : (f.key === 'sof_no' || f.key === 'client_name') ? ' oninput="this.dataset.auto=\'\'"' : '') + '>') +
       (f.key === 'jo_no' ? '<div class="form-text ar-jo-hint" id="arJoHint"></div>' : '') + '</div>';
@@ -191,7 +191,7 @@ function arOpenForm(id) {
   html += '<datalist id="arToList">' + uniq('to_name') + '</datalist><datalist id="arClientList">' + uniq('client_name') + '</datalist>';
   // Purpose suggestions: HOT DIPPED first (it feeds Hot Dipped Monitoring), then the other purposes already used
   var purposes = {}; AR.forms.forEach(function (f) { var p = arNorm(f.purpose); if (p && !/hot[\s\-_.]*dip|\bhdg\b/i.test(p)) purposes[p] = 1; });
-  html += '<datalist id="arPurposeList"><option value="HOT DIPPED">' + Object.keys(purposes).sort().map(function (x) { return '<option value="' + arEsc(x) + '">'; }).join('') + '</datalist>';
+  html += '<datalist id="arPurposeList"><option value="FOR HOT DIPPED">' + Object.keys(purposes).sort().map(function (x) { return '<option value="' + arEsc(x) + '">'; }).join('') + '</datalist>';
   arId('arHead').innerHTML = html;
   // signatures
   var sg = '';
@@ -369,6 +369,7 @@ function arCollect(quiet) {
   [].forEach.call(arId('arHead').querySelectorAll('input[data-key]'), function (el) {
     var k = el.dataset.key, v = arNorm(el.value); if (k.indexOf('x_') === 0) head.extra[k] = v; else head[k] = v;
   });
+  if (/hot[\s\-_.]*dip|\bhdg\b/i.test(head.purpose || '')) head.purpose = 'FOR HOT DIPPED';   // any hot-dip spelling is saved in one standard form
   st.sigs.forEach(function (s, i) { var el = arId('arSig' + i); head.sig_names[i] = el ? arNorm(el.value) : (r.sig_names && r.sig_names[i] != null ? r.sig_names[i] : s.name); });
   head.from_company = arNorm(arId('arFromCo').value); head.notes = arNorm(arId('arNotes').value);
   var lines = AR.lines.filter(function (l) { return arNorm(l.description); }).map(function (l) {
@@ -456,7 +457,7 @@ function arSet(path, val, kind) {
 function arDesPreviewSoon() { clearTimeout(AR.prevTimer); AR.prevTimer = setTimeout(arDesPreview, 120); }
 function arDesPreview() {
   var wrap = arId('arDesPrevWrap'), el = arId('arDesPrev'); if (!el || !AR.draft) return;
-  var st = arpMerge(AR.draft), rec = { ar_no: AR.next != null ? AR.next : 2875, ar_date: arToday(), to_name: 'SAMPLE SUPPLIER', jo_no: '13553', sof_no: '13640', purpose: 'FOR HOTDIPPED', client_name: 'SAMPLE CLIENT', extra: {} };
+  var st = arpMerge(AR.draft), rec = { ar_no: AR.next != null ? AR.next : 2875, ar_date: arToday(), to_name: 'SAMPLE SUPPLIER', jo_no: '13553', sof_no: '13640', purpose: 'FOR HOT DIPPED', client_name: 'SAMPLE CLIENT', extra: {} };
   st.fields.forEach(function (f) { if (f.key.indexOf('x_') === 0) rec.extra[f.key] = 'sample'; });
   var lines = arpNumbered([{ description: 'CABLE TRAY LADDER TYPE (600 x 150 x 2400)\nW/ COVER', qty: 31, unit: 'SETS', remarks: 'sample' }, { description: 'CONNECTOR 200 x 137', qty: 88, unit: 'pcs', remarks: '' }, { item_no: '10', description: 'ANGLE BAR 50 x 50 x 6', qty: 13, unit: 'pcs', remarks: '' }]);
   el.innerHTML = '<style>' + arpFormCss(st) + '</style><div class="ar-sheet">' + arpForm(st, rec, lines, arpLogo(), null) + '</div>';

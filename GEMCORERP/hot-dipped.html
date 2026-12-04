@@ -99,6 +99,7 @@
       <select id="hdSupplier" class="erp-select" onchange="hdSetSupplier()"><option value="">All suppliers</option></select>
       <button class="erp-btn-clear" onclick="hdClear()"><i class="bi bi-x-lg"></i> Clear</button>
       <button class="erp-btn-outline-dark" onclick="hdExport()"><i class="bi bi-file-earmark-excel"></i> Export CSV</button>
+      <button class="erp-btn-outline-dark" id="hdCloseOldBtn" style="display:none" onclick="hdCloseOld()" title="Mark old pending items as completed"><i class="bi bi-check2-all"></i> Close old items</button>
     </div>
   </div>
 
@@ -140,7 +141,7 @@
   <details class="hd-note">
     <summary><i class="bi bi-info-circle me-1"></i><b>How does this work?</b></summary>
     <ul>
-      <li><b>Nothing to encode twice.</b> When an AR is created with the Purpose <b>HOT DIPPED</b>, its items appear here automatically — supplier (TO), quantity, SOF, client, and the date delivered (the AR date).</li>
+      <li><b>Nothing to encode twice.</b> When an AR is created with the Purpose <b>FOR HOT DIPPED</b>, its items appear here automatically — supplier (TO), quantity, SOF, client, and the date delivered (the AR date).</li>
       <li><b>When the supplier returns the items</b>, click <b>Record Return</b>, enter the <b>DR No.</b> (Delivery Receipt from the supplier) and the date received, then the quantity returned for each item. Partial returns are fine — record the rest on the next DR.</li>
       <li><b>Click any row</b> to see its details and actions: record a return, <b>edit</b> or <b>void</b> a DR, and add or edit the PT No.</li>
       <li><b>Status:</b> <b>Pending Return</b> = nothing back yet · <b>Partial Return</b> = some quantity back · <b>Completed</b> = everything back.</li>
@@ -153,7 +154,7 @@
 
   <div class="erp-footer">
     <div>GEMCOR ERP — Hot Dipped Monitoring v1.1.0</div>
-    <div>Source: AR with Purpose “Hot Dipped” · deliveries (DR) are recorded here</div>
+    <div>Source: AR with Purpose “FOR HOT DIPPED” · deliveries (DR) are recorded here</div>
   </div>
 </div>
 
