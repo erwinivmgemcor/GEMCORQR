@@ -449,9 +449,9 @@ function buildErpMrsHtml(docNo, info, items) {
       '<tbody>' + itemsHtml + '</tbody>' +
     '</table>' +
     '<div class="mrif-sigs">' +
-      '<div class="mrif-sig"><div class="mrif-sig-name">&nbsp;</div><div class="mrif-sig-line"></div><div class="mrif-sig-label">ISSUED BY</div></div>' +
+      '<div class="mrif-sig"><div class="mrif-sig-name">&nbsp;</div><div class="mrif-sig-line"></div><div class="mrif-sig-label">RETURNED BY</div></div>' +
       '<div class="mrif-sig"><div class="mrif-sig-name">&nbsp;</div><div class="mrif-sig-line"></div><div class="mrif-sig-label">CHECKED BY</div></div>' +
-      '<div class="mrif-sig"><div class="mrif-sig-name">&nbsp;</div><div class="mrif-sig-line"></div><div class="mrif-sig-label">RECEIVED BY/DATE</div></div>' +
+      '<div class="mrif-sig"><div class="mrif-sig-name">&nbsp;</div><div class="mrif-sig-line"></div><div class="mrif-sig-label">VALIDATED &amp; RECEIVED BY/DATE</div></div>' +
     '</div>' +
   '</div>';
 }
