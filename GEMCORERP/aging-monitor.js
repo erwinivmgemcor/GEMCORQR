@@ -31,7 +31,9 @@ var AG_MN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct
 
 var AG = {
   items: [], recs: [], base: [], view: [], mv: {}, open: {},
-  bucket: '', cat: '', page: 1, pageSize: 100,
+  sel: { bucket: {}, cat: {}, loc: {}, alloc: {} },      // multi-select filters (click again to un-select)
+  rm: {}, rmOk: false, canRemark: false,                  // Remarks per item (table erp_aging_remarks)
+  page: 1, pageSize: 100,
   sortKey: 'risk', sortDir: -1, timer: null, loadId: 0,
   todayN: 0, startN: 0, warn: [], stats: {}
 };
@@ -57,24 +59,13 @@ function agBucketOf(age, pre) {
 // INIT
 // ═══════════════════════════════════════════════════════════
 document.addEventListener('DOMContentLoaded', function() {
-  var sel = document.getElementById('agBucketSel');
-  if (sel) sel.innerHTML = '<option value="">All Ages</option>' +
-    AG_BUCKETS.map(function(b) { return '<option value="' + b.k + '">' + b.t + ' (' + b.r + ')</option>'; }).join('');
+  var role = (localStorage.getItem('ivm_userRole') || '').toLowerCase(), isAdm = localStorage.getItem('ivm_isAdmin') === 'true';
+  AG.canRemark = isAdm || role === 'warehouse' || role === 'management' || role === 'dev';
+  agMsRender('bucket'); agMsRender('alloc');
+  document.addEventListener('click', function(e) { if (!e.target.closest('.ag-ms')) agMsCloseAll(); });
   agCheckHealth();
   agLoad();
 });
-
-async function agCheckHealth() {
-  var badge = document.getElementById('erpHealthBadge');
-  if (!badge) return;
-  var text = document.getElementById('erpHealthText');
-  var dot = badge.querySelector('.dot');
-  try {
-    var r = await erpHealthCheck();
-    if (r.success) { dot.className = 'dot dot-ok'; text.textContent = 'Connected (' + r.latency + 'ms)'; }
-    else { dot.className = 'dot dot-error'; text.textContent = 'Offline'; }
-  } catch (e) { dot.className = 'dot dot-error'; text.textContent = 'Error'; }
-}
 
 // ═══════════════════════════════════════════════════════════
 // LOAD
@@ -141,6 +132,17 @@ async function agLoad(force) {
     }
 
     if (myId !== AG.loadId) return;
+
+    // Remarks (optional): the page still works if the table is not created yet
+    try {
+      var rmRows = await erpFetchAll('erp_aging_remarks', 'select=item_code,remarks,updated_by,updated_at&order=item_code.asc');
+      AG.rm = {}; (rmRows || []).forEach(function(x) { AG.rm[x.item_code] = { t: x.remarks || '', by: x.updated_by || '', at: x.updated_at || '' }; });
+      AG.rmOk = true;
+    } catch (e) {
+      console.warn('[Aging] remarks unavailable', e); AG.rmOk = false;
+      var rw = 'The Remarks column is not set up yet. Run aging-remarks.sql in Supabase to turn it on.';
+      if (AG.warn.indexOf(rw) === -1) AG.warn.push(rw);
+    }
 
     var now = new Date();
     AG.todayN = Math.round(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000);
@@ -227,16 +229,7 @@ function agBuild() {
 }
 
 function agPopulateFilters() {
-  function fill(id, key) {
-    var sel = document.getElementById(id); if (!sel) return;
-    var keep = sel.value, seen = {};
-    AG.items.forEach(function(it) { var v = String(it[key] || '').trim(); if (v) seen[v] = 1; });
-    var first = sel.options[0].outerHTML;
-    sel.innerHTML = first + Object.keys(seen).sort().map(function(v) { return '<option value="' + erpEsc(v) + '">' + erpEsc(v) + '</option>'; }).join('');
-    sel.value = keep;
-  }
-  fill('agCategory', 'category');
-  fill('agLocation', 'location');
+  agMsRender('cat'); agMsRender('loc');
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -244,28 +237,82 @@ function agPopulateFilters() {
 // ═══════════════════════════════════════════════════════════
 function agBIdx(k) { for (var i = 0; i < AG_BUCKETS.length; i++) if (AG_BUCKETS[i].k === k) return i; return -1; }
 
+function agKeys(kind) { return Object.keys(AG.sel[kind]); }
+function agBIdxs() { return agKeys('bucket').map(agBIdx).filter(function(i) { return i >= 0; }).sort(); }
+function agBNames(bis) { return bis.map(function(i) { return AG_BUCKETS[i].t; }).join(' + '); }
+
+// ── multi-select dropdowns ────────────────────────────────
+var AG_MS = {
+  bucket: { id: 'agMsBucket', all: 'All Ages', many: 'Ages' },
+  cat:    { id: 'agMsCat',    all: 'All Categories', many: 'Categories' },
+  loc:    { id: 'agMsLoc',    all: 'All Locations', many: 'Locations' },
+  alloc:  { id: 'agMsAlloc',  all: 'All Allocation', many: 'Allocation' }
+};
+function agMsOptions(kind) {
+  if (kind === 'bucket') return AG_BUCKETS.map(function(b) { return { v: b.k, l: b.t + ' (' + b.r + ')' }; });
+  if (kind === 'alloc') return [{ v: 'sof', l: 'Has SOF reservation' }, { v: 'full', l: 'Fully allocated (0 free)' }, { v: 'free', l: 'Free (no SOF)' }];
+  var key = kind === 'cat' ? 'category' : 'location', seen = {};
+  AG.items.forEach(function(it) { var v = String(it[key] || '').trim(); seen[v] = 1; });
+  return Object.keys(seen).sort().map(function(v) { return { v: v, l: v || '(none)' }; });
+}
+function agMsRender(kind) {
+  var cfg = AG_MS[kind], host = document.getElementById(cfg.id); if (!host) return;
+  var opts = agMsOptions(kind), sel = AG.sel[kind];
+  host.querySelector('.ag-ms-panel').innerHTML =
+    '<div class="ag-ms-top"><span>Tick one or more · click again to remove</span><a href="javascript:void(0)" onclick="agMsClear(\'' + kind + '\')">Clear</a></div>' +
+    opts.map(function(o, i) {
+      return '<label class="ag-ms-opt"><input type="checkbox" data-k="' + kind + '" data-i="' + i + '"' + (o.v in sel ? ' checked' : '') + ' onchange="agMsToggle(this)"><span>' + erpEsc(o.l) + '</span></label>';
+    }).join('');
+  host._opts = opts;
+  agMsLabel(kind);
+}
+function agMsLabel(kind) {
+  var cfg = AG_MS[kind], host = document.getElementById(cfg.id); if (!host) return;
+  var keys = agKeys(kind), lbl = host.querySelector('.ag-ms-lbl'), btn = host.querySelector('.ag-ms-btn');
+  var txt = cfg.all;
+  if (keys.length === 1) { var o = (host._opts || []).filter(function(x) { return x.v === keys[0]; })[0]; txt = o ? o.l.replace(/ \(.*\)$/, '') : keys[0] || '(none)'; }
+  else if (keys.length > 1) txt = cfg.many + ' (' + keys.length + ')';
+  lbl.textContent = txt; btn.classList.toggle('on', keys.length > 0);
+}
+function agMsToggle(cb) {
+  var kind = cb.getAttribute('data-k'), host = document.getElementById(AG_MS[kind].id), o = host._opts[+cb.getAttribute('data-i')];
+  if (cb.checked) AG.sel[kind][o.v] = 1; else delete AG.sel[kind][o.v];
+  agApply();
+}
+function agMsClear(kind) { AG.sel[kind] = {}; agMsRender(kind); agApply(); }
+function agMsOpen(kind, ev) {
+  ev.stopPropagation();
+  var host = document.getElementById(AG_MS[kind].id), was = host.classList.contains('open');
+  agMsCloseAll(); if (!was) host.classList.add('open');
+}
+function agMsCloseAll() { [].forEach.call(document.querySelectorAll('.ag-ms.open'), function(h) { h.classList.remove('open'); }); }
+
+function agBIdx(k) { for (var i = 0; i < AG_BUCKETS.length; i++) if (AG_BUCKETS[i].k === k) return i; return -1; }
+
+function agRm(code) { return (AG.rm[code] && AG.rm[code].t) || ''; }
+
 function agApply() {
   var q = (document.getElementById('agSearch').value || '').toLowerCase().trim();
-  var cat = document.getElementById('agCategory').value;
-  var loc = document.getElementById('agLocation').value;
   var withZero = document.getElementById('agZero').checked;
-  var alcEl = document.getElementById('agAlloc'), alc = alcEl ? alcEl.value : '';
+  var cats = AG.sel.cat, locs = AG.sel.loc, alcs = AG.sel.alloc;
+  var hasCat = agKeys('cat').length > 0, hasLoc = agKeys('loc').length > 0, hasAlc = agKeys('alloc').length > 0;
 
   AG.base = AG.recs.filter(function(r) {
     if (!withZero && !(r.oh > 0)) return false;
-    if (cat && r.cat !== cat) return false;
-    if (loc && r.loc !== loc) return false;
-    if (q && (r.code + ' ' + r.desc).toLowerCase().indexOf(q) === -1) return false;
-    if (alc === 'sof' && !(r.reserved > 0)) return false;
-    if (alc === 'full' && !(r.reserved > 0 && r.avail <= 0)) return false;
-    if (alc === 'free' && r.reserved > 0) return false;
+    if (hasCat && !(r.cat in cats)) return false;
+    if (hasLoc && !(r.loc in locs)) return false;
+    if (q && (r.code + ' ' + r.desc + ' ' + agRm(r.code)).toLowerCase().indexOf(q) === -1) return false;
+    if (hasAlc) {
+      var ok = ('sof' in alcs && r.reserved > 0) || ('full' in alcs && r.reserved > 0 && r.avail <= 0) || ('free' in alcs && !(r.reserved > 0));
+      if (!ok) return false;
+    }
     return true;
   });
-  var bi = AG.bucket ? agBIdx(AG.bucket) : -1;
-  AG.view = bi < 0 ? AG.base.slice() : AG.base.filter(function(r) { return r.bq[bi] > 0; });
+  var bis = agBIdxs();
+  AG.view = !bis.length ? AG.base.slice() : AG.base.filter(function(r) { return bis.some(function(i) { return r.bq[i] > 0; }); });
   AG.page = 1;
 
-  var ss = document.getElementById('agBucketSel'); if (ss) ss.value = AG.bucket;
+  ['bucket', 'cat', 'loc', 'alloc'].forEach(agMsLabel);
   agRenderSummary();
   agRenderBuckets();
   agRenderCats();
@@ -274,28 +321,26 @@ function agApply() {
 }
 
 function agOnSearch() { clearTimeout(AG.timer); AG.timer = setTimeout(agApply, 250); }
-function agSetBucket(k) { AG.bucket = (AG.bucket === k) ? '' : k; agApply(); }
-function agSetBucketFromSelect() { AG.bucket = document.getElementById('agBucketSel').value; agApply(); }
-function agSetCat(c) {
-  var sel = document.getElementById('agCategory');
-  sel.value = (sel.value === c) ? '' : c;
-  agApply();
+function agToggleSel(kind, v) {
+  if (v in AG.sel[kind]) delete AG.sel[kind][v]; else AG.sel[kind][v] = 1;
+  agMsRender(kind); agApply();
 }
+function agSetBucket(k) { agToggleSel('bucket', k); }
+function agSetCat(c) { agToggleSel('cat', c); }
 function agClear() {
   document.getElementById('agSearch').value = '';
-  document.getElementById('agCategory').value = '';
-  document.getElementById('agLocation').value = '';
-  var _al = document.getElementById('agAlloc'); if (_al) _al.value = '';
+  AG.sel = { bucket: {}, cat: {}, loc: {}, alloc: {} };
+  ['bucket', 'cat', 'loc', 'alloc'].forEach(agMsRender);
   document.getElementById('agZero').checked = false;
-  AG.bucket = ''; AG.sortKey = 'risk'; AG.sortDir = -1;
+  AG.sortKey = 'risk'; AG.sortDir = -1;
   agApply();
 }
 function agRefresh() { agToast('Refreshing…'); agLoad(true); }
 
 // "value in focus": value in selected bucket, otherwise value aged 90+ days
 function agFocusVal(r) {
-  var bi = AG.bucket ? agBIdx(AG.bucket) : -1;
-  if (bi >= 0) return r.bv[bi];
+  var bis = agBIdxs();
+  if (bis.length) return bis.reduce(function(s, i) { return s + r.bv[i]; }, 0);
   var s = 0; for (var i = AG_AGED_FROM; i < 5; i++) s += r.bv[i]; return s;
 }
 
@@ -399,7 +444,7 @@ function agRenderBuckets() {
     return '<span style="width:' + w.toFixed(2) + '%;background:' + s.c + '" title="' + s.t + ' — ' + agPesoShort(t.bv[i]) + ' (' + Math.round(w) + '%)"></span>';
   }).join('');
   document.getElementById('agBuckets').innerHTML = AG_BUCKETS.map(function(s, i) {
-    return '<div class="ag-bucket' + (AG.bucket === s.k ? ' on' : '') + '" style="--c:' + s.c + '" onclick="agSetBucket(\'' + s.k + '\')" title="Click to filter">' +
+    return '<div class="ag-bucket' + (s.k in AG.sel.bucket ? ' on' : '') + '" style="--c:' + s.c + '" onclick="agSetBucket(\'' + s.k + '\')" title="Click to select. Click again to un-select. You can pick more than one.">' +
       '<div class="t">' + s.t + '</div><div class="r">' + s.r + '</div><div class="d">' + s.d + '</div>' +
       '<div class="v">' + agPesoShort(t.bv[i]) + '</div>' +
       '<div class="n">' + agPl(t.bn[i], 'item') + '</div>' +
@@ -409,10 +454,10 @@ function agRenderBuckets() {
 
 // by category: value in the selected age box, otherwise all value older than 90 days
 function agAgedCats() {
-  var m = {}, bi = AG.bucket ? agBIdx(AG.bucket) : -1;
+  var m = {}, bis = agBIdxs();
   AG.base.forEach(function(r) {
     var v = 0;
-    if (bi >= 0) v = r.bv[bi];
+    if (bis.length) bis.forEach(function(i) { v += r.bv[i]; });
     else for (var i = AG_AGED_FROM; i < 5; i++) v += r.bv[i];
     if (v > 0) { var c = r.cat || '(No category)'; m[c] = (m[c] || 0) + v; }
   });
@@ -421,17 +466,17 @@ function agAgedCats() {
 
 function agRenderCats() {
   var list = agAgedCats(), host = document.getElementById('agCats');
-  var bi = AG.bucket ? agBIdx(AG.bucket) : -1;
+  var bis = agBIdxs(), nm = agBNames(bis);
   var hq = document.getElementById('agCatsTitle'), hs = document.getElementById('agCatsSub');
-  if (hq) hq.textContent = bi >= 0 ? 'Where is the ' + AG_BUCKETS[bi].t.toLowerCase() + ' stock?' : 'Where is the aged stock?';
-  if (hs) hs.textContent = bi >= 0
-    ? '— value in ' + AG_BUCKETS[bi].t + ' (' + AG_BUCKETS[bi].r + '), by category (click to filter)'
-    : '— value older than 90 days, by category (click to filter)';
-  if (!list.length) { host.innerHTML = '<div class="ag-empty">' + (bi >= 0 ? 'No stock in ' + erpEsc(AG_BUCKETS[bi].t) + ' in this view.' : 'No stock older than 90 days in this view.') + '</div>'; return; }
-  var total = list.reduce(function(s, x) { return s + x.v; }, 0), max = list[0].v, cur = document.getElementById('agCategory').value;
+  if (hq) hq.textContent = bis.length ? 'Where is the ' + nm.toLowerCase() + ' stock?' : 'Where is the aged stock?';
+  if (hs) hs.textContent = bis.length
+    ? '— value in ' + nm + ', by category (click to select, click again to un-select)'
+    : '— value older than 90 days, by category (click to select, click again to un-select)';
+  if (!list.length) { host.innerHTML = '<div class="ag-empty">' + (bis.length ? 'No stock in ' + erpEsc(nm) + ' in this view.' : 'No stock older than 90 days in this view.') + '</div>'; return; }
+  var total = list.reduce(function(s, x) { return s + x.v; }, 0), max = list[0].v;
   host.innerHTML = list.slice(0, 8).map(function(x) {
     var real = x.name === '(No category)' ? '' : x.name;
-    return '<div class="ag-cat' + (cur && cur === real ? ' on' : '') + '" data-c="' + erpEsc(real) + '" title="' + erpEsc(x.name) + '">' +
+    return '<div class="ag-cat' + (real && real in AG.sel.cat ? ' on' : '') + '" data-c="' + erpEsc(real) + '" title="' + erpEsc(x.name) + '">' +
       '<div class="nm">' + erpEsc(x.name) + '</div>' +
       '<div class="tk"><div class="fl" style="width:' + Math.max(2, x.v / max * 100).toFixed(1) + '%"></div></div>' +
       '<div class="vl">' + agPesoShort(x.v) + '<small>' + agPct(x.v, total) + '%</small></div></div>';
@@ -504,8 +549,8 @@ function agRender() {
   var tbody = document.getElementById('agBody');
   var total = AG.view.length;
   agSet('agCount', agPl(total, 'item'));
-  var bi = AG.bucket ? agBIdx(AG.bucket) : -1;
-  agSet('agFocusHead', bi >= 0 ? 'Value in ' + AG_BUCKETS[bi].t : 'Aged Value (90+ d)');
+  var bis = agBIdxs();
+  agSet('agFocusHead', bis.length ? 'Value in ' + agBNames(bis) : 'Aged Value (90+ d)');
 
   document.querySelectorAll('#ag-page th i[data-s]').forEach(function(i) {
     var s = i.getAttribute('data-s');
@@ -513,7 +558,7 @@ function agRender() {
   });
 
   if (!total) {
-    tbody.innerHTML = '<tr><td colspan="12" class="erp-empty"><i class="bi bi-inbox fs-3 d-block mb-2"></i>No items match the current filters.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="13" class="erp-empty"><i class="bi bi-inbox fs-3 d-block mb-2"></i>No items match the current filters.</td></tr>';
     document.getElementById('agPager').innerHTML = '';
     return;
   }
@@ -538,8 +583,9 @@ function agRender() {
       '<td class="ag-date' + (r.lastRecv ? '' : ' none') + '">' + (r.lastRecv ? agNToLabel(r.lastRecv) : '—') + '</td>' +
       '<td class="ag-date' + (r.lastIss ? '' : ' none') + '">' + (r.lastIss ? AG_MN[+r.lastIss.slice(5, 7) - 1] + ' ' + r.lastIss.slice(0, 4) : '—') + '</td>' +
       '<td class="text-center">' + agBadge(r) + '</td>' +
+      agRemarkCell(r.code) +
     '</tr>';
-    if (open) html += '<tr class="ag-detail"><td></td><td colspan="11">' + agLayerRows(r) + agSofRows(r) +
+    if (open) html += '<tr class="ag-detail"><td></td><td colspan="12">' + agLayerRows(r) + agSofRows(r) +
       '<div class="ag-lay-note">FIFO: the oldest receipts are assumed used first, so the stock on hand is taken from the newest receipts.</div></td></tr>';
   }
   tbody.innerHTML = html;
@@ -549,6 +595,59 @@ function agRender() {
     '<span><button ' + (AG.page <= 1 ? 'disabled' : '') + ' onclick="agPage(-1)"><i class="bi bi-chevron-left"></i> Prev</button> ' +
     '<span class="mx-2">Page ' + AG.page + ' / ' + pages + '</span> ' +
     '<button ' + (AG.page >= pages ? 'disabled' : '') + ' onclick="agPage(1)">Next <i class="bi bi-chevron-right"></i></button></span>';
+}
+
+
+// ═══════════════════════════════════════════════════════════
+// REMARKS (last column) — click the cell, type, Enter = save, Esc = cancel
+// ═══════════════════════════════════════════════════════════
+function agRemarkCell(code) {
+  var t = agRm(code), can = AG.canRemark && AG.rmOk, meta = AG.rm[code];
+  var tip = t ? (meta && meta.by ? 'Last edited by ' + meta.by : '') : '';
+  var inner = t ? '<span class="ag-rm-t">' + erpEsc(t) + '</span>'
+    : (can ? '<span class="ag-rm-add"><i class="bi bi-pencil"></i> Add remark</span>' : '<span class="text-muted">—</span>');
+  return '<td class="ag-rm' + (can ? ' can' : '') + '" data-code="' + erpEsc(code) + '"' + (can ? ' onclick="agRemarkOpen(this, event)" title="' + erpEsc(tip || 'Click to edit') + '"' : (tip ? ' title="' + erpEsc(tip) + '"' : '')) + '>' + inner + '</td>';
+}
+function agRemarkOpen(td, ev) {
+  ev.stopPropagation();
+  if (td.querySelector('textarea')) return;
+  var code = td.getAttribute('data-code'), cur = agRm(code);
+  td.classList.add('editing');
+  td.innerHTML = '<textarea class="ag-rm-input" rows="3" maxlength="500" placeholder="Type remarks…">' + erpEsc(cur) + '</textarea>' +
+    '<div class="ag-rm-hint">Enter = save · Shift+Enter = new line · Esc = cancel</div>';
+  var ta = td.querySelector('textarea'); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+  var done = false;
+  function finish(save) {
+    if (done) return; done = true;
+    td.classList.remove('editing');
+    if (save) agRemarkSave(code, ta.value, td); else td.outerHTML = agRemarkCell(code);
+  }
+  ta.addEventListener('click', function(e) { e.stopPropagation(); });
+  ta.addEventListener('keydown', function(e) {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); finish(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+  });
+  ta.addEventListener('blur', function() { finish(true); });
+}
+async function agRemarkSave(code, raw, td) {
+  var txt = String(raw || '').replace(/\s+$/g, '').replace(/^\s+/g, ''), before = agRm(code);
+  if (txt === before) { td.outerHTML = agRemarkCell(code); return; }
+  var who = localStorage.getItem('ivm_userFullname') || localStorage.getItem('ivm_username') || 'USER';
+  td.innerHTML = '<span class="text-muted small">Saving…</span>';
+  try {
+    var res = await erpFetch('erp_aging_remarks', 'on_conflict=item_code', {
+      method: 'POST', headers: { 'Prefer': 'resolution=merge-duplicates,return=representation' },
+      body: { item_code: code, remarks: txt, updated_by: who, updated_at: new Date().toISOString() }
+    });
+    if (!res || !res.length) throw new Error('Not saved');
+    AG.rm[code] = { t: txt, by: who, at: new Date().toISOString() };
+    td.outerHTML = agRemarkCell(code);
+    agToast(txt ? 'Remark saved' : 'Remark cleared');
+  } catch (e) {
+    console.error('[Aging] remark', e);
+    agToast('Could not save the remark. Please try again.');
+    td.outerHTML = agRemarkCell(code);
+  }
 }
 
 function agPage(d) {
@@ -567,12 +666,14 @@ function agExport() {
   var head = ['Item Code', 'Description', 'Category', 'Location', 'Unit', 'On-Hand', 'Unit Cost', 'Stock Value',
     'Reserved for SOF', 'Available (free)', 'SOF No(s)', 'Oldest Stock (days)', 'Avg Age (days)', 'Last Received', 'Last Issued (YYYY-MM)', 'Status (oldest stock)'];
   AG_BUCKETS.forEach(function(b) { head.push(b.t + ' Qty'); head.push(b.t + ' Value'); });
+  head.push('Remarks');
   var lines = [head.map(q).join(',')];
   rows.forEach(function(r) {
     var line = [r.code, r.desc, r.cat, r.loc, r.unit, r.oh, r.cost, r.val.toFixed(2),
       r.reserved, r.avail, r.sofs.map(function(x) { return x.sof + ' (' + x.rem + ')'; }).join('; '),
       r.oh > 0 ? Math.round(r.oldest) : '', r.oh > 0 ? Math.round(r.avg) : '', iso(r.lastRecv), r.lastIss, r.top >= 0 ? AG_BUCKETS[r.top].t : ''];
     for (var i = 0; i < 5; i++) { line.push(r.bq[i]); line.push(r.bv[i].toFixed(2)); }
+    line.push(agRm(r.code));
     lines.push(line.map(q).join(','));
   });
   var blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
@@ -592,6 +693,6 @@ function agToast(msg) {
 }
 
 window.agRefresh = agRefresh; window.agApply = agApply; window.agClear = agClear; window.agOnSearch = agOnSearch;
-window.agSort = agSort; window.agSetBucket = agSetBucket; window.agSetBucketFromSelect = agSetBucketFromSelect;
+window.agSort = agSort; window.agSetBucket = agSetBucket; window.agMsOpen = agMsOpen; window.agMsToggle = agMsToggle; window.agMsClear = agMsClear; window.agRemarkOpen = agRemarkOpen;
 window.agPage = agPage; window.agExport = agExport; window.agToggle = agToggle;
-console.log('✅ aging-monitor.js v3.1 loaded');
+console.log('✅ aging-monitor.js v3.2 loaded');

@@ -134,19 +134,12 @@
     <div class="erp-filters-row">
       <div class="erp-search-wrap">
         <i class="bi bi-search"></i>
-        <input type="text" id="agSearch" class="erp-search" placeholder="Search item code or description..." oninput="agOnSearch()">
+        <input type="text" id="agSearch" class="erp-search" placeholder="Search item code, description or remarks..." oninput="agOnSearch()">
       </div>
-      <select id="agBucketSel" class="erp-select" onchange="agSetBucketFromSelect()">
-        <option value="">All Ages</option>
-      </select>
-      <select id="agCategory" class="erp-select" onchange="agApply()"><option value="">All Categories</option></select>
-      <select id="agLocation" class="erp-select" onchange="agApply()"><option value="">All Locations</option></select>
-      <select id="agAlloc" class="erp-select" onchange="agApply()" title="Filter by SOF allocation">
-        <option value="">All Allocation</option>
-        <option value="sof">Has SOF reservation</option>
-        <option value="full">Fully allocated (0 free)</option>
-        <option value="free">Free (no SOF)</option>
-      </select>
+      <div class="ag-ms" id="agMsBucket"><button type="button" class="erp-select ag-ms-btn" onclick="agMsOpen('bucket', event)"><span class="ag-ms-lbl">All Ages</span><i class="bi bi-chevron-down"></i></button><div class="ag-ms-panel"></div></div>
+      <div class="ag-ms" id="agMsCat"><button type="button" class="erp-select ag-ms-btn" onclick="agMsOpen('cat', event)"><span class="ag-ms-lbl">All Categories</span><i class="bi bi-chevron-down"></i></button><div class="ag-ms-panel"></div></div>
+      <div class="ag-ms" id="agMsLoc"><button type="button" class="erp-select ag-ms-btn" onclick="agMsOpen('loc', event)"><span class="ag-ms-lbl">All Locations</span><i class="bi bi-chevron-down"></i></button><div class="ag-ms-panel"></div></div>
+      <div class="ag-ms" id="agMsAlloc"><button type="button" class="erp-select ag-ms-btn" onclick="agMsOpen('alloc', event)"><span class="ag-ms-lbl">All Allocation</span><i class="bi bi-chevron-down"></i></button><div class="ag-ms-panel"></div></div>
       <button class="erp-btn-clear" onclick="agClear()"><i class="bi bi-x-lg"></i> Clear</button>
       <button class="erp-btn-outline-dark" onclick="agExport()" title="Download the list below as CSV"><i class="bi bi-file-earmark-excel"></i> Export CSV</button>
     </div>
@@ -182,10 +175,11 @@
             <th style="width:9%" class="ag-sort" onclick="agSort('recv')">Last Received <i class="bi" data-s="recv"></i></th>
             <th style="width:7%" title="Month of the last issuance (MRIF)">Last Issued</th>
             <th style="width:8%" class="text-center" title="Age bucket of the oldest stock on hand">Status</th>
+            <th style="width:16%" title="Notes about this item. Click a cell to edit.">Remarks</th>
           </tr>
         </thead>
         <tbody id="agBody">
-          <tr><td colspan="12" class="erp-empty"><div class="erp-spinner"></div><div class="mt-2">Loading...</div></td></tr>
+          <tr><td colspan="13" class="erp-empty"><div class="erp-spinner"></div><div class="mt-2">Loading...</div></td></tr>
         </tbody>
       </table>
     </div>
