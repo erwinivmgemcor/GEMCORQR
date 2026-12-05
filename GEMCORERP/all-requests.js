@@ -585,6 +585,9 @@ function allRequestsRenderNow() {
         '</button> ' +
         '<button class="erp-action-btn primary" onclick="viewRequestDetails(\'' + safeDoc + '\', \'' + typeUpper + '\')" title="View Details">' +
           '<i class="bi bi-eye"></i>' +
+        '</button> ' +
+        '<button class="erp-action-btn" onclick="discussDocument(\'' + safeDoc + '\', \'' + typeUpper + '\')" title="Discuss">' +
+          '<i class="bi bi-chat-dots"></i>' +
         '</button>' +
         (canEditDoc ? ' <button class="erp-action-btn" onclick="openWarehouseEdit(\'' + safeDoc + '\', \'' + typeUpper + '\')" title="Edit (fix unit, qty, items)">' +
           '<i class="bi bi-pencil-square"></i>' +
