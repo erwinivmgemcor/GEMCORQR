@@ -2,7 +2,7 @@
 // GEMCOR ERP — SOF# / PRF# input formatter
 //  SOF  → stored as the bare number:  12897   ("SOF#12897", "sof 12897" → 12897)
 //  PRF  → stored with prefix:         PRF#26-878   ("26-878", "prf 26-878" → PRF#26-878)
-// Several values can be separated by commas.
+// Several values can be separated by commas (also accepts "&", "/" and "and").
 // ============================================================
 (function () {
   function clean(raw, name, addPrefix) {
@@ -16,7 +16,8 @@
 
   function fmtList(raw, name, addPrefix) {
     var seen = {}, out = [];
-    String(raw || '').split(/[,;]+/).forEach(function (p) {
+    // comma, semicolon, "&", "/" o "and" — hal. "PRF#26-1189 & 26-1190" → dalawang PRF
+    String(raw || '').split(/[,;&\/]+|\s+and\s+/i).forEach(function (p) {
       var v = clean(p, name, addPrefix);
       if (v && !seen[v]) { seen[v] = true; out.push(v); }
     });
