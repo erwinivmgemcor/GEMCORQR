@@ -286,7 +286,7 @@ async function lookupPoNo() {
 // PRF DETECTION — shows what this MRR will update in PRF Monitor
 // ═══════════════════════════════════════════════════════════
 function _mrrPrfList(raw) {
-  var parts = String(raw || '').split(/[,;]+/);
+  var parts = String(raw || '').split(/[,;&\/]+|\s+and\s+/i);   // accepts "PRF#26-1189 & 26-1190"
   if (typeof window.erpFmtPrf === 'function') parts = parts.map(window.erpFmtPrf);   // → PRF#26-878
   return _mrrUnique(parts);
 }
