@@ -447,6 +447,8 @@ function mrifMonApplyFilters() {
   var dateFrom = (document.getElementById('mrifMonDateFrom') ? document.getElementById('mrifMonDateFrom').value : '');
   var dateTo = (document.getElementById('mrifMonDateTo') ? document.getElementById('mrifMonDateTo').value : '');
 
+  var searchTokens = search ? search.split(/\s+/).filter(Boolean) : [];
+
   _mrifMon.filteredItems = _mrifMon.allItems.filter(function(it) {
     // Status filter (from chips)
     if (_mrifMon.activeStatusFilter) {
@@ -454,8 +456,10 @@ function mrifMonApplyFilters() {
       if (status !== _mrifMon.activeStatusFilter) return false;
     }
 
-    // Doc status filter
-    if (docStatus && String(it.doc_status || '').toUpperCase() !== docStatus) return false;
+    // Doc status filter — ang "UNSERVED" ay item-level status (item_status), ang iba ay doc_status
+    if (docStatus === 'UNSERVED') {
+      if (String(it.item_status || '').toUpperCase() !== 'UNSERVED') return false;
+    } else if (docStatus && String(it.doc_status || '').toUpperCase() !== docStatus) return false;
 
     // Requestor filter
     if (requestor && String(it.requestor || '') !== requestor) return false;
@@ -478,21 +482,14 @@ function mrifMonApplyFilters() {
       }
     }
 
-    // Search filter
-    if (search) {
-      var mrifNo = String(it.mrif_no || '').toLowerCase();
-      var itemCode = String(it.item_code || '').toLowerCase();
-      var desc = String(it.description || '').toLowerCase();
-      var req = String(it.requestor || '').toLowerCase();
-      var cli = String(it.client_name || '').toLowerCase();
-      var soNo = String(it.so_no || '').toLowerCase();
-      
-      if (mrifNo.indexOf(search) === -1 &&
-          itemCode.indexOf(search) === -1 &&
-          desc.indexOf(search) === -1 &&
-          req.indexOf(search) === -1 &&
-          cli.indexOf(search) === -1 &&
-          soNo.indexOf(search) === -1) return false;
+    // Search filter — multi-word: lahat ng salita ay dapat nasa MRIF no., SO no., item code,
+    // description, requestor, client, remarks, JO o project (hal. "truss tetanized")
+    if (searchTokens.length) {
+      var hay = [it.mrif_no, it.so_no, it.item_code, it.description, it.requestor,
+                 it.client_name, it.remarks, it.jo_no, it.project].join(' ').toLowerCase();
+      for (var t = 0; t < searchTokens.length; t++) {
+        if (hay.indexOf(searchTokens[t]) === -1) return false;
+      }
     }
 
     return true;
@@ -515,6 +512,7 @@ function mrifMonFilterStatus(status) {
   if (docStatusFilter) {
     if (status === 'SERVED') docStatusFilter.value = 'COMPLETED';
     else if (status === 'PARTIAL') docStatusFilter.value = 'PARTIAL';
+    else if (status === 'UNSERVED') docStatusFilter.value = 'UNSERVED';
     else docStatusFilter.value = '';
   }
 
@@ -527,6 +525,27 @@ function mrifMonFilterStatusChip(btn, status) {
     chip.classList.remove('active');
   });
   if (btn) btn.classList.add('active');
+
+  // Huwag magkasalungat ang chip at ang "UNSERVED" sa Doc Status dropdown
+  var ds = document.getElementById('mrifMonDocStatusFilter');
+  if (ds) {
+    if (status === 'UNSERVED') ds.value = 'UNSERVED';
+    else if (ds.value === 'UNSERVED') ds.value = '';
+  }
+  mrifMonApplyFilters();
+}
+
+// Doc Status dropdown — kapag UNSERVED ang pinili, sabay ding mag-highlight ang Unserved chip
+function mrifMonOnDocStatusChange() {
+  var ds = document.getElementById('mrifMonDocStatusFilter');
+  var v = ds ? ds.value : '';
+  var chipStatus = _mrifMon.activeStatusFilter;
+  if (v === 'UNSERVED') chipStatus = 'UNSERVED';
+  else if (chipStatus === 'UNSERVED') chipStatus = '';   // umalis sa UNSERVED → balik sa All
+  _mrifMon.activeStatusFilter = chipStatus;
+  document.querySelectorAll('.filter-chip').forEach(function(chip) {
+    chip.classList.toggle('active', chip.getAttribute('data-status') === chipStatus);
+  });
   mrifMonApplyFilters();
 }
 
@@ -615,6 +634,56 @@ function mrifMonIssuedTotals() {
   return order.map(function(u) { return { unit: u, qty: Math.round(byUnit[u] * 1000) / 1000 }; });
 }
 
+// ═══════════════════════════════════════════════════════════
+// TOTAL UNSERVED (filtered rows) — sumusunod sa search / filters,
+// kaya kapag nag-search ng specific item, makikita agad kung ilan ang unserved nito
+// ═══════════════════════════════════════════════════════════
+function mrifMonUnservedTotals() {
+  var rows = 0, docs = {}, byUnit = {}, order = [];
+  _mrifMon.filteredItems.forEach(function(it) {
+    if (String(it.item_status || '').toUpperCase() !== 'UNSERVED') return;
+    rows++;
+    if (it.mrif_no) docs[it.mrif_no] = true;
+    var q = Number(it.remaining_qty || 0);
+    if (!(q > 0)) q = Number(it.requested_qty || 0) - Number(it.issued_qty || 0);
+    if (!(q > 0)) return;
+    var u = String(it.unit || '').trim() || '(no unit)';
+    if (!(u in byUnit)) { byUnit[u] = 0; order.push(u); }
+    byUnit[u] += q;
+  });
+  return {
+    rows: rows,
+    docs: Object.keys(docs).length,
+    qty: order.map(function(u) { return { unit: u, qty: Math.round(byUnit[u] * 1000) / 1000 }; })
+  };
+}
+
+function mrifMonRenderUnservedTotals() {
+  var txt = document.getElementById('mrifMonUnservedText');
+  var scope = document.getElementById('mrifMonUnservedScope');
+  if (!txt) return;
+  var t = mrifMonUnservedTotals();
+
+  var v = function(id) { var e = document.getElementById(id); return e ? e.value : ''; };
+  var filtered = !!(v('mrifMonSearchInput').trim() || v('mrifMonDocStatusFilter') || v('mrifMonRequestorFilter') ||
+                    v('mrifMonClientFilter') || v('mrifMonDateFrom') || v('mrifMonDateTo') || _mrifMon.activeStatusFilter);
+  if (scope) scope.textContent = filtered ? '(sa kasalukuyang search / filter)' : '(lahat ng items)';
+
+  var out = erpNum(t.rows) + ' unserved item' + (t.rows === 1 ? '' : 's') + ' • ' +
+            erpNum(t.docs) + ' MRIF';
+  if (t.qty.length) {
+    out += ' • Remaining: ' + t.qty.map(function(x) { return erpNum(x.qty) + ' ' + x.unit; }).join('  |  ');
+  }
+  // kung may search/filter, ipakita rin ang kabuuang unserved ng buong system
+  if (filtered) {
+    var all = 0;
+    _mrifMon.allItems.forEach(function(it) { if (String(it.item_status || '').toUpperCase() === 'UNSERVED') all++; });
+    out += '   (kabuuan sa lahat: ' + erpNum(all) + ')';
+  }
+  txt.textContent = out;
+  txt.style.color = t.rows > 0 ? '#b91c1c' : '#64748b';
+}
+
 function mrifMonRenderTotals() {
   var box = document.getElementById('mrifMonTotals');
   var txt = document.getElementById('mrifMonTotalsText');
@@ -637,6 +706,7 @@ function mrifMonRender() {
   var end = Math.min(start + _mrifMon.pageSize, total);
   var pageItems = _mrifMon.filteredItems.slice(start, end);
   mrifMonRenderTotals();
+  mrifMonRenderUnservedTotals();
 
   // Update pagination
   var el;
