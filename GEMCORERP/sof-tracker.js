@@ -897,6 +897,7 @@ function sofUser() { return localStorage.getItem('ivm_userFullname') || localSto
 
 window.sofOpenManual = function() {
   _sofManual.items = [];
+  _sofManual.srcClient = '';
   var old = document.getElementById('sofManualModal'); if (old) old.remove();
   var w = document.createElement('div');
   w.innerHTML =
@@ -905,9 +906,10 @@ window.sofOpenManual = function() {
     '<div class="modal-body">' +
       '<div class="alert alert-info py-2 small mb-3">Magre-reserve ito ng stock para sa SOF kahit walang MRR. Hindi nito ginagalaw ang on-hand — nababawasan lang ang <b>Available</b>. Kung may existing na SOF#, idadagdag sa allocation niya.</div>' +
       '<div class="row g-2 mb-3">' +
-        '<div class="col-md-4"><label class="form-label small fw-bold">SOF No. *</label><input id="smSof" class="form-control" list="smSofList" placeholder="e.g. SOF-2610-001"><datalist id="smSofList"></datalist></div>' +
-        '<div class="col-md-4"><label class="form-label small fw-bold">Client</label><input id="smClient" class="form-control" placeholder="optional"></div>' +
-        '<div class="col-md-4"><label class="form-label small fw-bold">Project / JO No.</label><input id="smProject" class="form-control" placeholder="optional"></div>' +
+        '<div class="col-md-3"><label class="form-label small fw-bold">SOF No. *</label><input id="smSof" class="form-control" list="smSofList" placeholder="e.g. 14709" autocomplete="off" onchange="sofManualFillParties()"><datalist id="smSofList"></datalist></div>' +
+        '<div class="col-md-3"><label class="form-label small fw-bold">Client</label><input id="smClient" class="form-control" placeholder="Customer ng project" oninput="this.dataset.touched=1"></div>' +
+        '<div class="col-md-3"><label class="form-label small fw-bold">Vendor / Supplier</label><input id="smVendor" class="form-control" placeholder="Pinagbilhan ng stock" value="IVM GEMCOR" oninput="this.dataset.touched=1"></div>' +
+        '<div class="col-md-3"><label class="form-label small fw-bold">Project / JO No.</label><input id="smProject" class="form-control" placeholder="optional" oninput="this.dataset.touched=1"></div>' +
       '</div>' +
       '<label class="form-label small fw-bold">Add item</label>' +
       '<input id="smSearch" class="form-control" placeholder="Item code o description…" oninput="sofManualSearch()" autocomplete="off">' +
@@ -969,6 +971,25 @@ function sofManualRenderRows() {
 }
 window.sofManualRenderRows = sofManualRenderRows;
 
+// Kapag may kilalang SOF na → i-fill ang Client / Vendor / Project mula sa tracker (hindi ginagalaw ang tinype na ng user)
+window.sofManualFillParties = async function() {
+  var sof = document.getElementById('smSof').value.trim();
+  var a = (_sofTracker.allAllocations || []).filter(function(x) { return String(x.sof_no) === sof; })[0] || null;
+  if (!a && sof) {
+    try {
+      var c = ((await erpFetch('erp_sof_cache', 'select=client_name,project_name&sof_no=eq.' + encodeURIComponent(sof) + '&limit=1')) || [])[0];
+      if (c) a = { client_name: c.client_name, project_name: c.project_name, _cacheOnly: true };
+    } catch (e) {}
+  }
+  if (document.getElementById('smSof').value.trim() !== sof) return;
+  _sofManual.srcClient = (a && a._cacheOnly) ? (a.client_name || '') : '';
+  var vals = { smClient: a ? (a.client_name || '') : '', smVendor: (a && a.supplier_name) || 'IVM GEMCOR', smProject: a ? (a.project_name || '') : '' };
+  Object.keys(vals).forEach(function(id) {
+    var el = document.getElementById(id);
+    if (el && el.dataset.touched !== '1') el.value = vals[id];
+  });
+};
+
 window.sofManualSubmit = async function() {
   var sof = document.getElementById('smSof').value.trim();
   var reason = document.getElementById('smReason').value.trim();
@@ -981,12 +1002,22 @@ window.sofManualSubmit = async function() {
   try {
     var r = await sofRpc('erp_sof_manual_allocate', {
       p_sof_no: sof, p_items: items, p_user: sofUser(), p_reason: reason,
-      p_header: { client_name: document.getElementById('smClient').value.trim(), project_name: document.getElementById('smProject').value.trim() }
+      // client_name column ng allocation = VENDOR / supplier; ang tunay na Client ay itatala sa ibaba
+      p_header: { client_name: document.getElementById('smVendor').value.trim(), project_name: document.getElementById('smProject').value.trim() }
     });
     if (!r || !r.success) {
       var d = (r && r.details || []).map(function(x) { return x.item_code + ': ' + x.error; }).join('\n');
       alert((r && r.error || 'Failed') + (d ? '\n\n' + d : ''));
       return;
+    }
+    var mClient = document.getElementById('smClient').value.trim(), mVendor = document.getElementById('smVendor').value.trim();
+    if (mClient && mClient !== (_sofManual.srcClient || '')) {
+      try {
+        var pr = await sofRpc('erp_sof_update_parties', { p_sof_no: r.sof_no || sof, p_client: mClient, p_vendor: mVendor || null, p_user: sofUser(), p_only_if_blank: false });
+        if (!pr || !pr.success) throw new Error((pr && pr.error) || 'Failed');
+      } catch (pe) {
+        erpShowToast('Na-allocate na, pero hindi na-save ang Client (' + pe.message + '). I-edit gamit ang pencil button.', 'warning');
+      }
     }
     erpShowToast('✅ Allocated ' + r.items + ' item(s) to ' + r.sof_no, 'success');
     bootstrap.Modal.getInstance(document.getElementById('sofManualModal')).hide();
