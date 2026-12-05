@@ -4,7 +4,12 @@
 // (walang MRR). Gumagamit ng existing na erp_sof_manual_allocate (pareho sa SOF Tracker).
 // On-hand: HINDI ginagalaw. Available lang ang bumababa.
 // ============================================================
-var _sa = { rows: [], timer: null };
+var _sa = { rows: [], timer: null, srcClient: '' };
+
+// Sa SOF Tracker: ang CLIENT = tunay na customer (client_override / SOF Monitoring / MRIF),
+// ang VENDOR = pinagbilhan ng stock (nasa client_name column ng allocation).
+// Dating ang "Client" na tinype dito ay napupunta sa Vendor kaya blangko ang Client pagkatapos mag-allocate.
+var SA_DEFAULT_VENDOR = 'IVM GEMCOR';   // stock galing sa sariling on-hand
 
 function saEsc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function(c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function saNum(n) { return (Number(n) || 0).toLocaleString('en-PH', { maximumFractionDigits: 2 }); }
@@ -27,11 +32,13 @@ window.saOpen = async function() {
     '<div class="modal-header" style="background:#1e3a5f;color:#fff;"><h5 class="modal-title"><i class="bi bi-bookmark-check me-2"></i>Allocate Stock</h5><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div>' +
     '<div class="modal-body">' +
       '<div class="alert alert-info py-2 small">Para sa mga item na <b>naka-allocate na sa physical</b>. Ilagay ang <b>Qty to allocate</b>. Kung ang item ay <b>nasa on-hand na</b>, iwanang 0 ang <b>Not yet in on-hand</b> (reserve lang, bababa ang Available). Kung <b>wala pa sa on-hand</b>, ilagay ang bilang doon — <b>idadagdag muna sa on-hand</b> (may adjustment sa ledger) saka ia-allocate. Ang allocation galing MRR ay hindi apektado.</div>' +
-      '<div class="row g-2 mb-3">' +
-        '<div class="col-md-4"><label class="form-label small fw-bold">SOF No. *</label><input id="saSof" class="form-control" list="saSofList" placeholder="e.g. SOF-2610-001" autocomplete="off"><datalist id="saSofList"></datalist></div>' +
-        '<div class="col-md-4"><label class="form-label small fw-bold">Client</label><input id="saClient" class="form-control" placeholder="optional"></div>' +
-        '<div class="col-md-4"><label class="form-label small fw-bold">Project / JO No.</label><input id="saProject" class="form-control" placeholder="optional"></div>' +
+      '<div class="row g-2 mb-1">' +
+        '<div class="col-md-3"><label class="form-label small fw-bold">SOF No. *</label><input id="saSof" class="form-control" list="saSofList" placeholder="e.g. 14709" autocomplete="off"><datalist id="saSofList"></datalist></div>' +
+        '<div class="col-md-3"><label class="form-label small fw-bold">Client</label><input id="saClient" class="form-control" list="saClientList" placeholder="Customer ng project" autocomplete="off"><datalist id="saClientList"></datalist></div>' +
+        '<div class="col-md-3"><label class="form-label small fw-bold">Vendor / Supplier</label><input id="saVendor" class="form-control" list="saVendorList" placeholder="Pinagbilhan ng stock" autocomplete="off"><datalist id="saVendorList"></datalist></div>' +
+        '<div class="col-md-3"><label class="form-label small fw-bold">Project / JO No.</label><input id="saProject" class="form-control" placeholder="optional"></div>' +
       '</div>' +
+      '<div class="small text-muted mb-3" id="saPartyHint">Kusang lalabas ang Client / Project kung kilala na ang SOF No.</div>' +
       '<label class="form-label small fw-bold">Scan or search item</label>' +
       '<div class="input-group"><span class="input-group-text"><i class="bi bi-upc-scan"></i></span><input id="saScan" class="form-control" placeholder="Scan barcode/QR, or type item code or description, then Enter" autocomplete="off" oninput="saSearch()" onkeydown="saKey(event)"></div>' +
       '<div id="saResults" class="list-group mb-2" style="max-height:220px;overflow:auto;"></div>' +
@@ -45,11 +52,58 @@ window.saOpen = async function() {
   saRender();
   var el = document.getElementById('saModal');
   el.addEventListener('shown.bs.modal', function() { document.getElementById('saSof').focus(); });
+  // Kapag may tinype ang user sa isang field, hindi na ito papalitan ng auto-fill
+  ['saClient', 'saVendor', 'saProject'].forEach(function(id) {
+    document.getElementById(id).addEventListener('input', function() { this.dataset.touched = '1'; });
+  });
+  document.getElementById('saSof').addEventListener('change', function() { saFillParties(); });
   bootstrap.Modal.getOrCreateInstance(el).show();
+  _sa.srcClient = '';
+  document.getElementById('saVendor').value = SA_DEFAULT_VENDOR;
   try {
-    var al = await erpFetch('erp_sof_allocations', 'select=sof_no&order=sof_no.desc&limit=300') || [];
+    var al = await erpFetch('erp_sof_allocations', 'select=sof_no,client_name&order=sof_no.desc&limit=300') || [];
     document.getElementById('saSofList').innerHTML = al.map(function(a) { return '<option value="' + saEsc(a.sof_no) + '">'; }).join('');
+    var vs = {}; al.forEach(function(a) { if (a.client_name) vs[a.client_name] = 1; });
+    vs[SA_DEFAULT_VENDOR] = 1;
+    document.getElementById('saVendorList').innerHTML = Object.keys(vs).sort().map(function(n) { return '<option value="' + saEsc(n) + '">'; }).join('');
   } catch (e) {}
+  try {
+    var cs = await erpFetch('erp_sof_cache', 'select=client_name&client_name=not.is.null&limit=3000') || [];
+    var cm = {}; cs.forEach(function(c) { if (c.client_name) cm[c.client_name] = 1; });
+    document.getElementById('saClientList').innerHTML = Object.keys(cm).sort().map(function(n) { return '<option value="' + saEsc(n) + '">'; }).join('');
+  } catch (e) {}
+};
+
+// Pagpili/pag-type ng SOF No. → kunin ang Client / Vendor / Project (parehong pinagkukunan ng SOF Tracker):
+//   Client  : na-edit na client (client_override) → SOF Monitoring (erp_sof_cache) → MRIF
+//   Vendor  : nasa allocation na → default
+//   Project : SOF Monitoring → MRIF → nasa allocation
+window.saFillParties = async function() {
+  var sof = document.getElementById('saSof').value.trim();
+  var hint = document.getElementById('saPartyHint');
+  if (!sof) return;
+  var q = encodeURIComponent(sof), head = null, cache = null, mrif = null;
+  try { head = ((await erpFetch('erp_sof_allocations', 'select=*&sof_no=eq.' + q + '&limit=1')) || [])[0] || null; } catch (e) {}
+  try { cache = ((await erpFetch('erp_sof_cache', 'select=jo_no,client_name,project_name&sof_no=eq.' + q + '&limit=1')) || [])[0] || null; } catch (e) {}
+  try { mrif = ((await erpFetch('documents', 'select=jo_no,client_name,project&doc_type=eq.MRIF&sof_no=eq.' + q + '&order=created_at.desc&limit=1')) || [])[0] || null; } catch (e) {}
+  if (document.getElementById('saSof').value.trim() !== sof) return;   // nagpalit na ng SOF habang naghihintay
+
+  head = head || {}; cache = cache || {}; mrif = mrif || {};
+  _sa.srcClient = cache.client_name || mrif.client_name || '';
+  var vals = {
+    saClient: head.client_override || _sa.srcClient || '',
+    saVendor: head.client_name || SA_DEFAULT_VENDOR,
+    saProject: cache.project_name || mrif.project || head.project_name || ''
+  };
+  Object.keys(vals).forEach(function(id) {
+    var el = document.getElementById(id);
+    if (el && el.dataset.touched !== '1') el.value = vals[id];
+  });
+  if (hint) {
+    hint.innerHTML = (head.sof_no || cache.client_name || mrif.client_name)
+      ? '<i class="bi bi-check-circle text-success me-1"></i>Nakita ang SOF <b>' + saEsc(sof) + '</b>' + (vals.saClient ? ' — Client: <b>' + saEsc(vals.saClient) + '</b>' : ' — walang Client na nakatala, ilagay sa itaas') + '.'
+      : '<i class="bi bi-info-circle me-1"></i>Bagong SOF sa system — ilagay ang <b>Client</b> (customer) at <b>Vendor</b> (pinagbilhan).';
+  }
 };
 
 async function saReserved(codes) {
@@ -126,6 +180,7 @@ function saRender() {
 
 window.saSubmit = async function() {
   var sof = document.getElementById('saSof').value.trim(), reason = document.getElementById('saReason').value.trim();
+  var client = document.getElementById('saClient').value.trim(), vendor = document.getElementById('saVendor').value.trim();
   var good = _sa.rows.filter(function(x) { return Number(x.qty) > 0; });
   var items = good.map(function(x) { return { item_code: x.item_code, qty: Number(x.qty), add_qty: Number(x.add) || 0 }; });
   var addN = items.filter(function(x) { return x.add_qty > 0; }).length;
@@ -138,12 +193,22 @@ window.saSubmit = async function() {
   try {
     var r = await saRpc(addN ? 'erp_sof_allocate_stock' : 'erp_sof_manual_allocate', {
       p_sof_no: sof, p_items: addN ? items : items.map(function(x) { return { item_code: x.item_code, qty: x.qty }; }), p_user: saUser(), p_reason: reason,
-      p_header: { client_name: document.getElementById('saClient').value.trim(), project_name: document.getElementById('saProject').value.trim() }
+      // client_name column ng allocation = VENDOR / supplier. Ang tunay na Client ay itatala sa ibaba (erp_sof_update_parties).
+      p_header: { client_name: vendor, project_name: document.getElementById('saProject').value.trim() }
     });
     if (!r || !r.success) {
       var d = (r && r.details || []).map(function(x) { return x.item_code + ': ' + x.error; }).join('\n');
       alert((r && r.error || 'Failed') + (d ? '\n\n' + d : ''));
       return;
+    }
+    // Itala ang tunay na Client (client_override). Kung kapareho lang ng galing sa SOF Monitoring/MRIF, hindi na kailangan.
+    if (client && client !== _sa.srcClient) {
+      try {
+        var pr = await saRpc('erp_sof_update_parties', { p_sof_no: r.sof_no || sof, p_client: client, p_vendor: vendor || null, p_user: saUser(), p_only_if_blank: false });
+        if (!pr || !pr.success) throw new Error((pr && pr.error) || 'Failed');
+      } catch (pe) {
+        erpShowToast('Na-allocate na, pero hindi na-save ang Client (' + pe.message + '). I-edit sa SOF Tracker (pencil) o i-run ang sof-edit.sql.', 'warning');
+      }
     }
     erpShowToast('✅ Allocated ' + r.items + ' item(s) to ' + r.sof_no + (r.added_to_onhand ? ' · ' + r.added_to_onhand + ' idinagdag sa on-hand' : ''), 'success');
     bootstrap.Modal.getInstance(document.getElementById('saModal')).hide();
