@@ -250,8 +250,9 @@ tr.cancelled-row td code { text-decoration: line-through; }
           placeholder="Search MRIF No., item code, description, requestor, or client..."
           oninput="mrifMonOnSearch()">
       </div>
-      <select id="mrifMonDocStatusFilter" class="erp-select" onchange="mrifMonApplyFilters()">
+      <select id="mrifMonDocStatusFilter" class="erp-select" onchange="mrifMonOnDocStatusChange()">
         <option value="">All Doc Status</option>
+        <option value="UNSERVED">UNSERVED</option>
         <option value="PENDING">PENDING</option>
         <option value="PARTIAL">PARTIAL</option>
         <option value="COMPLETED">COMPLETED</option>
@@ -315,6 +316,13 @@ tr.cancelled-row td code { text-decoration: line-through; }
           </td></tr>
         </tbody>
       </table>
+    </div>
+
+    <div id="mrifMonUnservedTotals" style="padding:10px 16px;border-top:2px solid #dc2626;background:#fef2f2;font-size:0.82rem;">
+      <i class="bi bi-exclamation-triangle-fill text-danger me-1"></i>
+      <strong>TOTAL UNSERVED</strong>
+      <span class="text-muted" id="mrifMonUnservedScope">(all filtered rows)</span>:
+      <span id="mrifMonUnservedText" style="font-weight:700;margin-left:6px;color:#b91c1c;"></span>
     </div>
 
     <div id="mrifMonTotals" style="display:none;padding:10px 16px;border-top:2px solid #0f766e;background:#f0fdfa;font-size:0.82rem;">
