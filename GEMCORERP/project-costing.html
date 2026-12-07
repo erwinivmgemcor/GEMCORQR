@@ -33,14 +33,13 @@
   .pc-print-only { display: none; }
   @media print {
     @page { size: landscape; margin: 10mm; }
-    .erp-topbar, #erpNavBar, .erp-sidebar, #pcMonitorBtns, .erp-filters-card, .erp-footer, .erp-kpi-row, #pcChips, .toast-container, .erp-table-header .erp-badge { display: none !important; }
+    .erp-topbar, #erpNavBar, .erp-sidebar, #pcMonitorBtns, .erp-filters-card, .erp-footer, .erp-kpi-row, .toast-container { display: none !important; }
     .pc-print-only { display: block !important; }
     body, .erp-container { background: #fff !important; margin: 0 !important; padding: 0 !important; }
     .erp-card { box-shadow: none !important; border: 0 !important; }
     .erp-table-wrap { max-height: none !important; overflow: visible !important; }
     .erp-table { font-size: 8pt !important; }
     .erp-table th, .erp-table td { padding: 3px 5px !important; }
-    #pcMonitor { padding: 0 !important; margin: 0 0 6px !important; }
     tr { page-break-inside: avoid; }
     thead { display: table-header-group; }
   }
@@ -128,21 +127,10 @@
     </div>
   </div>
 
-  <!-- DISCREPANCY MONITOR -->
-  <div class="erp-card" id="pcMonitor" style="padding:14px 18px;margin-bottom:20px;">
-    <div id="pcPrintHead" class="pc-print-only"></div>
-    <div class="d-flex flex-wrap align-items-start gap-2 mb-2">
-      <div>
-        <div><i class="bi bi-shield-exclamation me-1"></i><strong id="pcMonHead">Discrepancy monitor</strong></div>
-        <div class="small text-muted" id="pcMonSub">Checking projects against the SOF Amount, unit costs and returns...</div>
-      </div>
-      <div class="ms-auto d-flex gap-2" id="pcMonitorBtns">
-        <button class="btn btn-sm btn-outline-success" onclick="pcExportExcel()" title="Excel report: Summary, Exceptions and Projects (follows the current filter)"><i class="bi bi-file-earmark-excel me-1"></i>Export Excel</button>
-        <button class="btn btn-sm btn-outline-secondary" onclick="pcPrint()" title="Print the current list"><i class="bi bi-printer me-1"></i>Print</button>
-      </div>
-    </div>
-    <div id="pcChips" class="d-flex flex-wrap gap-2"></div>
-  </div>
+  <!-- DISCREPANCY SUMMARY (isang linya) -->
+  <div id="pcPrintHead" class="pc-print-only"></div>
+  <div id="pcMonStrip" class="small" style="margin:-6px 2px 12px;display:none;"></div>
+  <div id="pcAmtBanner" class="alert alert-warning small py-2 px-3" style="display:none;margin-bottom:14px;"></div>
 
   <div class="erp-card erp-filters-card" style="padding:16px 18px;margin-bottom:20px;">
     <div class="erp-filters-row">
@@ -151,16 +139,14 @@
         <input type="text" id="pcSearch" class="erp-search"
           placeholder="Search JO No., SOF No., project, or client..." oninput="pcRender()">
       </div>
-      <select id="pcClient" class="erp-select" onchange="pcRender()" style="max-width:260px;">
-        <option value="">All clients</option>
+      <select id="pcShow" class="erp-select" onchange="pcSetFilter(this.value)" title="Show only projects with a certain issue">
+        <option value="all">All projects</option>
       </select>
       <select id="pcSort" class="erp-select" onchange="pcRender()">
         <option value="activity">Latest activity</option>
         <option value="flags">Most issues first</option>
-        <option value="over">Biggest overrun first</option>
-        <option value="pct">Highest % of SOF used</option>
         <option value="cost">Highest cost</option>
-        <option value="sof">Highest SOF amount</option>
+        <option value="pct">Highest % of SOF</option>
         <option value="jo">JO No.</option>
       </select>
       <button class="erp-btn-clear" onclick="pcClear()">
@@ -176,7 +162,11 @@
         <strong>Projects</strong>
         <span class="erp-table-subtitle" id="pcSubtitle">Click a row to see the findings and items</span>
       </div>
-      <span class="erp-badge" id="pcCount">0 projects</span>
+      <div class="d-flex align-items-center gap-2" id="pcMonitorBtns">
+        <button class="btn btn-sm btn-outline-success py-0 px-2" onclick="pcExportExcel()" title="Excel report: Summary, Exceptions and Projects (follows the current filter)"><i class="bi bi-file-earmark-excel me-1"></i>Excel</button>
+        <button class="btn btn-sm btn-outline-secondary py-0 px-2" onclick="pcPrint()" title="Print the current list"><i class="bi bi-printer me-1"></i>Print</button>
+        <span class="erp-badge" id="pcCount">0 projects</span>
+      </div>
     </div>
     <div class="erp-table-wrap" style="max-height:65vh;">
       <table class="erp-table" style="font-size:0.82rem;">
