@@ -11,6 +11,7 @@ var PC_HIGH_RETURN_PCT = 30;     // returned ≥ nito ng issued = "High returns"
 var PC_ITEM_REFRESH_MS = 15 * 60 * 1000;   // gaano kadalas ulitin ang item-level checks (mabigat na query)
 
 var _pc = {
+  amtSystemic: false, sofStats: null,
   rows: [], timer: null, loading: false, sof: {}, sofMissing: false,
   filter: 'all', itemFlags: {}, itemsReady: false, itemsAt: 0, itemsLoading: false, modalItems: []
 };
@@ -31,6 +32,12 @@ var PC_FLAGS = {
   NO_NAME:   { sev: 'info',   short: 'No project',   label: 'No project name' },
   SHARED:    { sev: 'note',   short: 'Shared SOF',   label: 'Shared SOF (several JOs)' }
 };
+// Kapag mas marami sa 25% ng mga project ang walang SOF Amount, problema ito ng data/sync (hindi ng bawat project),
+// kaya "info" lang ang bawat isa at may iisang babala sa itaas.
+function pcSev(flag) {
+  if (flag === 'NO_AMT' && _pc.amtSystemic) return 'info';
+  return PC_FLAGS[flag].sev;
+}
 var PC_ORDER = ['OVER', 'NEG_NET', 'NEAR', 'NO_SOF', 'NO_AMT', 'ZERO_COST', 'NO_UC', 'RET_ITEM', 'HIGH_RET', 'NO_JO', 'NO_CLIENT', 'NO_NAME', 'SHARED'];
 var PC_GROUPS = [
   { id: 'all',       label: 'All',                   sev: 'all' },
@@ -110,21 +117,34 @@ function pcMoney(v) { return v === null || v === undefined ? '—' : erpPeso(v);
 
 async function pcLoadSofAmounts() {
   try {
-    var rows = await erpFetchAll('erp_sof_cache', 'select=sof_no,sof_amount');
-    var map = {};
-    (rows || []).forEach(function (r) {
-      var k = pcSofKey(r.sof_no);
-      if (!k || r.sof_amount === null || r.sof_amount === undefined || r.sof_amount === '') return;
-      var n = Number(r.sof_amount);
-      if (isNaN(n)) return;
-      if (!map.hasOwnProperty(k) || n > map[k]) map[k] = n;   // kung may duplicate na SOF, kunin ang pinakamalaki
-    });
+    // Dati: buong erp_sof_cache ang hinihila (walang order=) kaya kapag lumampas sa 1,000 rows ay
+    // paiba-iba/kulang ang nababasa. Ngayon: ang mga SOF lang ng mga project, in chunks, may order=.
+    var wanted = {}, list = [];
+    _pc.rows.forEach(function (r) { var k = pcSofKey(r.sof_no); if (k && !wanted[k]) { wanted[k] = 1; list.push(k); } });
+    var map = {}, found = {}, CH = 80;
+    for (var i = 0; i < list.length; i += CH) {
+      var part = list.slice(i, i + CH).map(function (k) { return '"' + k.replace(/"/g, '') + '"'; }).join(',');
+      var rows = await erpFetchAll('erp_sof_cache', 'select=sof_no,sof_amount&sof_no=in.(' + encodeURIComponent(part) + ')&order=sof_no.asc');
+      (rows || []).forEach(function (r) {
+        var k = pcSofKey(r.sof_no);
+        if (!k) return;
+        found[k] = 1;
+        if (r.sof_amount === null || r.sof_amount === undefined || r.sof_amount === '') return;
+        var n = Number(r.sof_amount);
+        if (isNaN(n)) return;
+        if (!map.hasOwnProperty(k) || n > map[k]) map[k] = n;   // kung may duplicate na SOF, kunin ang pinakamalaki
+      });
+    }
     _pc.sof = map;
     _pc.sofMissing = false;
+    var withAmt = Object.keys(map).filter(function (k) { return map[k] > 0; }).length;
+    _pc.sofStats = { requested: list.length, inCache: Object.keys(found).length, withAmount: withAmt };
+    console.info('[ProjectCosting] SOF Amount: ' + withAmt + ' of ' + list.length + ' SOFs have an amount (' + Object.keys(found).length + ' found in erp_sof_cache)');
   } catch (err) {
     console.warn('[ProjectCosting] SOF amount not available:', err);
     _pc.sof = {};
     _pc.sofMissing = true;
+    _pc.sofStats = null;
   }
 }
 
@@ -141,6 +161,10 @@ function pcAnalyze() {
     g.cost += pcNum(r.net_cost); g.n++; g.jos.push(r.jo_no || '—');
   });
   _pc.sofAgg = bySof;
+  var withIssued = rows.filter(function (r) { return pcNum(r.issued_cost) > 0; });
+  var noAmt = withIssued.filter(function (r) { var k = pcSofKey(r.sof_no); return k && !(pcSofAmount(r) > 0); }).length;
+  _pc.amtSystemic = !_pc.sofMissing && withIssued.length > 0 && noAmt / withIssued.length > 0.25;
+  _pc.noAmtCount = noAmt;
 
   rows.forEach(function (r) {
     var k = pcSofKey(r.sof_no), amt = pcSofAmount(r), g = k ? bySof[k] : null;
@@ -166,7 +190,7 @@ function pcAnalyze() {
     if (!r.project_name) add('NO_NAME');
     if (a.shared) add('SHARED');
     a.flags.sort(function (x, y) { return PC_ORDER.indexOf(x) - PC_ORDER.indexOf(y); });
-    a.score = a.flags.reduce(function (sc, f) { var v = PC_FLAGS[f].sev; return sc + (v === 'danger' ? 100 : v === 'warn' ? 10 : v === 'info' ? 1 : 0); }, 0);
+    a.score = a.flags.reduce(function (sc, f) { var v = pcSev(f); return sc + (v === 'danger' ? 100 : v === 'warn' ? 10 : v === 'info' ? 1 : 0); }, 0);
     r._a = a;
   });
 }
@@ -174,8 +198,8 @@ function pcAnalyze() {
 function pcInGroup(r, id) {
   var f = (r._a && r._a.flags) || [];
   if (id === 'all') return true;
-  if (id === 'attention') return f.some(function (x) { return PC_FLAGS[x].sev === 'danger' || PC_FLAGS[x].sev === 'warn'; });
-  if (id === 'clean') return !f.some(function (x) { return PC_FLAGS[x].sev !== 'note'; });
+  if (id === 'attention') return f.some(function (x) { return pcSev(x) === 'danger' || pcSev(x) === 'warn'; });
+  if (id === 'clean') return !f.some(function (x) { return pcSev(x) !== 'note'; });
   var g = PC_GROUPS.filter(function (x) { return x.id === id; })[0];
   return !!g && f.some(function (x) { return g.flags.indexOf(x) !== -1; });
 }
@@ -227,23 +251,19 @@ async function pcLoadItemFlags() {
   }
 }
 
-function pcSetFilter(id) { _pc.filter = id; pcRender(); }
+function pcSetFilter(id) { _pc.filter = id || 'all'; pcRender(); }
 
 function pcFilterDesc() {
   var g = PC_GROUPS.filter(function (x) { return x.id === _pc.filter; })[0];
   var q = (document.getElementById('pcSearch').value || '').trim();
-  var c = document.getElementById('pcClient').value;
   var parts = [g ? pcGroupLabel(g) : 'All'];
-  if (c) parts.push('Client: ' + c);
   if (q) parts.push('Search: ' + q);
   return parts.join(' \u2022 ');
 }
 
 function pcFiltered() {
   var q = (document.getElementById('pcSearch').value || '').trim().toLowerCase();
-  var client = document.getElementById('pcClient').value;
   var rows = _pc.rows.filter(function (r) {
-    if (client && String(r.client_name || '') !== client) return false;
     if (!pcInGroup(r, _pc.filter)) return false;
     if (!q) return true;
     return [r.jo_no, r.sof_no, r.project_name, r.client_name].join(' ').toLowerCase().indexOf(q) !== -1;
@@ -261,21 +281,21 @@ function pcFiltered() {
   return rows;
 }
 
-function pcFillClients() {
-  var sel = document.getElementById('pcClient'), cur = sel.value, seen = {};
-  _pc.rows.forEach(function (r) { if (r.client_name) seen[r.client_name] = 1; });
-  var names = Object.keys(seen).sort(function (x, y) { return x.localeCompare(y); });
-  sel.innerHTML = '<option value="">All clients</option>' + names.map(function (n) { return '<option value="' + erpEsc(n) + '">' + erpEsc(n) + '</option>'; }).join('');
-  sel.value = names.indexOf(cur) !== -1 ? cur : '';
-}
-
-// Monitor: headline + filter chips na may bilang (laging base sa LAHAT ng project)
+// Monitor: isang linya ng buod + "Show" dropdown (may bilang). Walang chips para hindi magulo.
 function pcRenderMonitor() {
-  var box = document.getElementById('pcChips');
-  if (!box) return;
-  var all = _pc.rows, n = all.length;
-  var counts = {};
+  var sel = document.getElementById('pcShow'), strip = document.getElementById('pcMonStrip'), banner = document.getElementById('pcAmtBanner');
+  if (!sel || !strip) return;
+  var all = _pc.rows, n = all.length, counts = {};
   PC_GROUPS.forEach(function (g) { counts[g.id] = all.filter(function (r) { return pcInGroup(r, g.id); }).length; });
+
+  // dropdown: All + Needs attention + ang mga grupong may laman lang
+  sel.innerHTML = PC_GROUPS.filter(function (g) {
+    return g.id !== 'clean' && (g.id === 'all' || g.id === 'attention' || counts[g.id] > 0 || _pc.filter === g.id);
+  }).map(function (g) {
+    return '<option value="' + g.id + '">' + (g.id === 'all' ? 'All projects' : pcGroupLabel(g)) + ' (' + counts[g.id] + ')</option>';
+  }).join('');
+  sel.value = _pc.filter;
+  if (sel.value !== _pc.filter) { _pc.filter = 'all'; sel.value = 'all'; }
 
   var overSofs = 0, overAmt = 0, seen = {}, noUcItems = 0;
   all.forEach(function (r) {
@@ -283,56 +303,55 @@ function pcRenderMonitor() {
     noUcItems += a.noCost || 0;
     if (a.sofKey && !seen[a.sofKey] && a.variance !== null && a.variance < 0 && !_pc.sofMissing) { seen[a.sofKey] = 1; overSofs++; overAmt += -a.variance; }
   });
-  var head = document.getElementById('pcMonHead'), sub = document.getElementById('pcMonSub');
-  var attn = counts.attention || 0;
-  if (head) head.innerHTML = n
-    ? (attn ? '<span class="text-danger">' + erpNum(attn) + ' of ' + erpNum(n) + ' projects need attention</span>' : '<span class="text-success"><i class="bi bi-check-circle me-1"></i>No discrepancies found in ' + erpNum(n) + ' projects</span>')
-    : 'Discrepancy monitor';
   var bits = [];
-  if (overSofs) bits.push('<b class="text-danger">' + erpPeso(overAmt) + '</b> over the SOF Amount across ' + overSofs + ' SOF' + (overSofs === 1 ? '' : 's'));
-  if (noUcItems) bits.push('<b>' + erpNum(noUcItems) + '</b> issued item' + (noUcItems === 1 ? '' : 's') + ' without unit cost');
-  if (_pc.sofMissing) bits.push('SOF Amount data not available \u2014 budget checks are off');
-  if (_pc.itemsLoading) bits.push('<i class="text-muted">item-level checks loading\u2026</i>');
-  else if (!_pc.itemsReady) bits.push('<i class="text-muted">item-level checks (unit cost / returns) not available</i>');
-  if (sub) sub.innerHTML = bits.join(' \u2022 ');
+  if (overSofs) bits.push('<b class="text-danger">' + overSofs + ' SOF' + (overSofs === 1 ? '' : 's') + ' over the SOF Amount (' + erpPeso(overAmt) + ')</b>');
+  if (counts.near) bits.push(counts.near + ' near the limit');
+  if (counts.returns && (_pc.rows.some(function (r) { return r._a.flags.indexOf('NEG_NET') !== -1 || r._a.flags.indexOf('RET_ITEM') !== -1; }))) bits.push('return issues');
+  if (noUcItems) bits.push(erpNum(noUcItems) + ' issued item' + (noUcItems === 1 ? '' : 's') + ' without unit cost');
+  if (_pc.itemsLoading) bits.push('<span class="text-muted">checking items\u2026</span>');
+  if (!n) { strip.style.display = 'none'; }
+  else {
+    strip.style.display = '';
+    strip.innerHTML = bits.length
+      ? '<i class="bi bi-exclamation-circle text-danger me-1"></i>' + bits.join(' <span class="text-muted">\u2022</span> ')
+      : '<i class="bi bi-check-circle text-success me-1"></i><span class="text-success">No budget, cost or return discrepancies found</span>' + (_pc.amtSystemic ? ' <span class="text-muted">(SOF Amount incomplete \u2014 see below)</span>' : '');
+  }
 
-  var clsOf = { all: 'primary', danger: 'danger', warn: 'warning', info: 'secondary', ok: 'success' };
-  box.innerHTML = PC_GROUPS.map(function (g) {
-    var on = _pc.filter === g.id, c = clsOf[g.sev] || 'secondary', cnt = counts[g.id] || 0;
-    return '<button type="button" class="btn btn-sm rounded-pill btn-' + (on ? '' : 'outline-') + c + (on && c === 'warning' ? ' text-dark' : '') + '"' +
-      ' style="' + (cnt === 0 && !on && g.id !== 'all' ? 'opacity:.55;' : '') + '" onclick="pcSetFilter(\'' + g.id + '\')">' +
-      erpEsc(pcGroupLabel(g)) + ' <span class="badge ' + (on ? 'bg-light text-dark' : 'bg-' + c + (c === 'warning' ? ' text-dark' : '')) + ' ms-1">' + erpNum(cnt) + '</span></button>';
-  }).join('');
+  // Iisang babala kung kulang ang SOF Amount sa halos lahat (hindi na kailangang i-flag ang bawat project)
+  if (banner) {
+    var st = _pc.sofStats;
+    if (_pc.amtSystemic && st) {
+      var missing = st.requested - st.withAmount, notIn = st.requested - st.inCache, blank = st.inCache - st.withAmount;
+      banner.style.display = '';
+      banner.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i><b>SOF Amount is missing for ' + erpNum(missing) + ' of ' + erpNum(st.requested) + ' SOFs</b>, so the budget % cannot be checked for them. ' +
+        (notIn > 0 ? '<b>' + erpNum(notIn) + '</b> are not in the SOF cache at all' : '') + (notIn > 0 && blank > 0 ? ' and ' : '') +
+        (blank > 0 ? '<b>' + erpNum(blank) + '</b> are in the cache but the amount is blank or 0' : '') +
+        '. Check that the SOF Monitoring sheet has the SOF AMOUNT filled in and that its sync to the system has run.';
+    } else banner.style.display = 'none';
+  }
 }
 
 function pcFlagBadges(r) {
-  var f = r._a.flags.filter(function (x) { return PC_FLAGS[x].sev !== 'note'; });
-  if (!f.length) return '<span class="text-success small"><i class="bi bi-check-circle"></i> OK</span>';
-  var strong = f.filter(function (x) { return PC_FLAGS[x].sev !== 'info'; }), info = f.filter(function (x) { return PC_FLAGS[x].sev === 'info'; });
-  var badge = function (x) {
-    var sev = PC_FLAGS[x].sev;
-    return '<span class="badge ' + (sev === 'danger' ? 'bg-danger' : sev === 'warn' ? 'bg-warning text-dark' : 'bg-secondary') + ' me-1 mb-1" style="font-weight:600;" title="' + erpEsc(pcFlagText(r, x)) + '">' + erpEsc(PC_FLAGS[x].short) + '</span>';
-  };
-  var shown = strong.slice(0, 3).map(badge).join('');
-  if (strong.length > 3) shown += '<span class="badge bg-dark me-1 mb-1" title="' + erpEsc(strong.slice(3).map(function (x) { return PC_FLAGS[x].label; }).join(', ')) + '">+' + (strong.length - 3) + '</span>';
-  if (info.length) shown += info.length <= 1 && !strong.length ? badge(info[0]) : '<span class="badge bg-light text-secondary border me-1 mb-1" title="' + erpEsc(info.map(function (x) { return PC_FLAGS[x].label; }).join(', ')) + '">' + info.length + ' note' + (info.length > 1 ? 's' : '') + '</span>';
-  return shown;
+  var f = r._a.flags.filter(function (x) { return pcSev(x) !== 'note'; });
+  if (!f.length) return '<span class="text-success small"><i class="bi bi-check-circle"></i></span>';
+  var top = f[0], sev = pcSev(top);
+  var html = '<span class="badge ' + (sev === 'danger' ? 'bg-danger' : sev === 'warn' ? 'bg-warning text-dark' : 'bg-light text-secondary border') + '" style="font-weight:600;" title="' + erpEsc(pcFlagText(r, top)) + '">' + erpEsc(PC_FLAGS[top].short) + '</span>';
+  if (f.length > 1) html += ' <span class="text-muted small" title="' + erpEsc(f.slice(1).map(function (x) { return PC_FLAGS[x].label; }).join(', ')) + '">+' + (f.length - 1) + '</span>';
+  return html;
 }
 
 function pcPctCell(r) {
   var a = r._a;
   if (a.pct === null) return '<span class="text-muted">\u2014</span>';
   var cls = a.pct > 100 ? 'danger' : (a.pct >= PC_NEAR_PCT ? 'warning' : 'success');
-  return '<div style="min-width:92px">' +
-    '<div class="fw-semibold ' + (cls === 'danger' ? 'text-danger' : cls === 'warning' ? 'text-warning-emphasis' : '') + '">' + a.pct.toFixed(1) + '%</div>' +
-    '<div class="progress" style="height:5px"><div class="progress-bar bg-' + cls + '" style="width:' + Math.min(100, Math.max(0, a.pct)).toFixed(1) + '%"></div></div>' +
-    '<div class="small ' + (a.variance < 0 ? 'text-danger' : 'text-muted') + '" style="font-size:.7rem">' + (a.variance < 0 ? 'over ' + erpPeso(-a.variance) : 'left ' + erpPeso(a.variance)) + '</div>' +
-    (a.shared ? '<div class="text-muted" style="font-size:.68rem" title="' + erpEsc(a.sharedJos.join(', ')) + '"><i class="bi bi-diagram-2"></i> SOF total, ' + a.sharedJos.length + ' JOs</div>' : '') + '</div>';
+  var tip = (a.variance < 0 ? 'Over by ' + erpPeso(-a.variance) : 'Left: ' + erpPeso(a.variance)) + (a.shared ? ' \u2022 SOF total of ' + a.sharedJos.length + ' JOs (' + a.sharedJos.join(', ') + ')' : '');
+  return '<div style="min-width:78px" title="' + erpEsc(tip) + '">' +
+    '<div class="fw-semibold ' + (cls === 'danger' ? 'text-danger' : '') + '">' + a.pct.toFixed(0) + '%' + (a.shared ? ' <i class="bi bi-diagram-2 text-muted" style="font-size:.7rem"></i>' : '') + '</div>' +
+    '<div class="progress" style="height:4px"><div class="progress-bar bg-' + cls + '" style="width:' + Math.min(100, Math.max(0, a.pct)).toFixed(1) + '%"></div></div></div>';
 }
 
 function pcRender() {
   pcAnalyze();
-  pcFillClients();
   pcRenderMonitor();
   var rows = pcFiltered();
   var all = _pc.rows;
@@ -352,8 +371,8 @@ function pcRender() {
   if (sofEl) sofEl.textContent = _pc.sofMissing ? '\u2014' : erpPeso(sofTotal);
   if (sofSub) sofSub.textContent = _pc.sofMissing
     ? 'No SOF Amount in the database yet'
-    : withSof + ' SOF' + (withSof === 1 ? '' : 's') + ' with an amount \u2022 Cost ' +
-      (sofTotal > 0 ? (costVsSof / sofTotal * 100).toFixed(1) + '% of SOF Amount' : '\u2014');
+    : withSof + ' of ' + Object.keys(_pc.sofAgg || {}).length + ' SOFs have an amount' +
+      (sofTotal > 0 ? ' \u2022 Cost ' + (costVsSof / sofTotal * 100).toFixed(1) + '% of those' : '');
   document.getElementById('pcKpiNet').textContent = erpPeso(sum('net_cost'));
   document.getElementById('pcKpiIssued').textContent = erpPeso(sum('issued_cost'));
   document.getElementById('pcKpiReturned').textContent = erpPeso(sum('returned_cost'));
@@ -366,10 +385,10 @@ function pcRender() {
     return;
   }
   body.innerHTML = rows.map(function (r) {
-    var a = r._a, hasDanger = a.flags.some(function (x) { return PC_FLAGS[x].sev === 'danger'; });
-    var hasWarn = a.flags.some(function (x) { return PC_FLAGS[x].sev === 'warn'; });
+    var a = r._a, hasDanger = a.flags.some(function (x) { return pcSev(x) === 'danger'; });
+    var hasWarn = a.flags.some(function (x) { return pcSev(x) === 'warn'; });
     var bar = hasDanger ? '#dc2626' : (hasWarn ? '#f59e0b' : 'transparent');
-    return '<tr style="cursor:pointer' + (hasDanger ? ';background:#fef2f2' : '') + '" onclick="pcOpen(\'' + encodeURIComponent(r.project_key) + '\')">' +
+    return '<tr style="cursor:pointer" onclick="pcOpen(\'' + encodeURIComponent(r.project_key) + '\')">' +
       '<td style="border-left:4px solid ' + bar + '"><strong>' + erpEsc(r.jo_no || '\u2014') + '</strong></td>' +
       '<td>' + erpEsc(r.sof_no || '\u2014') + '</td>' +
       '<td>' + erpEsc(r.project_name || '\u2014') + '</td>' +
@@ -388,7 +407,6 @@ function pcRender() {
 function pcClear() {
   document.getElementById('pcSearch').value = '';
   document.getElementById('pcSort').value = 'activity';
-  document.getElementById('pcClient').value = '';
   _pc.filter = 'all';
   pcRender();
 }
@@ -421,14 +439,14 @@ function pcExportExcel() {
     return [r.jo_no || '', r.sof_no || '', r.project_name || '', r.client_name || '',
       a.amt === null ? '' : a.amt, a.sofKey ? a.sofUsed : '', a.variance === null ? '' : a.variance, a.pct === null ? '' : Math.round(a.pct * 10) / 10,
       pcNum(r.item_count), pcNum(r.issued_cost), pcNum(r.returned_cost), pcNum(r.net_cost),
-      a.flags.filter(function (f) { return PC_FLAGS[f].sev !== 'note'; }).map(function (f) { return PC_FLAGS[f].label; }).join('; '),
+      a.flags.filter(function (f) { return pcSev(f) !== 'note'; }).map(function (f) { return PC_FLAGS[f].label; }).join('; '),
       r.last_activity ? String(r.last_activity).slice(0, 10) : ''];
   });
   var exRows = [];
   rows.forEach(function (r) {
     r._a.flags.forEach(function (f) {
-      if (PC_FLAGS[f].sev === 'note') return;
-      exRows.push([sevLabel[PC_FLAGS[f].sev], PC_FLAGS[f].label, r.jo_no || '', r.sof_no || '', r.project_name || '', r.client_name || '', pcNum(r.net_cost), pcFlagText(r, f)]);
+      if (pcSev(f) === 'note') return;
+      exRows.push([sevLabel[pcSev(f)], PC_FLAGS[f].label, r.jo_no || '', r.sof_no || '', r.project_name || '', r.client_name || '', pcNum(r.net_cost), pcFlagText(r, f)]);
     });
   });
   var sevOrder = { High: 0, Medium: 1, Low: 2 };
@@ -451,9 +469,9 @@ function pcExportExcel() {
     ['ISSUES FOUND', 'Severity', 'Projects']
   ];
   PC_ORDER.forEach(function (f) {
-    if (PC_FLAGS[f].sev === 'note') return;
+    if (pcSev(f) === 'note') return;
     var c = rows.filter(function (r) { return r._a.flags.indexOf(f) !== -1; }).length;
-    if (c) sumData.push([PC_FLAGS[f].label, sevLabel[PC_FLAGS[f].sev], c]);
+    if (c) sumData.push([PC_FLAGS[f].label, sevLabel[pcSev(f)], c]);
   });
   if (!_pc.itemsReady) sumData.push([], ['Note', 'Item-level checks (no unit cost / return without issue) were not available when this report was made.']);
   var wsSum = XLSX.utils.aoa_to_sheet(sumData);
@@ -473,7 +491,7 @@ function pcPrint() {
   var h = document.getElementById('pcPrintHead');
   if (h) h.innerHTML = '<div style="font-size:16pt;font-weight:700">GEMCOR ERP \u2014 Project Costing Report</div>' +
     '<div style="font-size:9pt">' + erpEsc(pcFilterDesc()) + ' \u2022 ' + document.getElementById('pcCount').textContent + ' \u2022 Printed ' + erpEsc(pcStampManila()) + '</div>' +
-    '<div style="font-size:9pt;margin-bottom:6px">' + document.getElementById('pcMonHead').textContent + '</div>';
+    '<div style="font-size:9pt;margin-bottom:6px">' + erpEsc((document.getElementById('pcMonStrip').textContent || '').trim()) + '</div>';
   window.print();
 }
 
@@ -544,7 +562,7 @@ function pcSummaryHtml(proj) {
 function pcFindingsHtml(proj, stats) {
   var a = proj._a;
   if (!a) return '';
-  var fl = a.flags.filter(function (f) { return PC_FLAGS[f].sev !== 'note'; });
+  var fl = a.flags.filter(function (f) { return pcSev(f) !== 'note'; });
   var note = a.flags.indexOf('SHARED') !== -1 ? '<div class="small text-muted mt-1"><i class="bi bi-diagram-2 me-1"></i>' + erpEsc(pcFlagText(proj, 'SHARED')) + '</div>' : '';
   if (stats) {
     // may eksaktong item data na (galing sa detail window) — palitan ang item-level flags
@@ -558,7 +576,7 @@ function pcFindingsHtml(proj, stats) {
     (_pc.itemsReady || stats ? '' : ' <span class="text-muted">(item-level checks not available)</span>') + '</div>' + note;
   var ico = { danger: 'bi-x-octagon-fill text-danger', warn: 'bi-exclamation-triangle-fill text-warning', info: 'bi-info-circle-fill text-secondary' };
   return head + '<div class="border rounded mb-3">' + fl.map(function (f, i) {
-    var sev = PC_FLAGS[f].sev;
+    var sev = pcSev(f);
     return '<div class="d-flex gap-2 p-2' + (i ? ' border-top' : '') + '"><i class="bi ' + ico[sev] + ' mt-1"></i>' +
       '<div><div class="fw-semibold small">' + erpEsc(PC_FLAGS[f].label) + '</div><div class="small text-muted">' + erpEsc(pcFlagText(proj, f, stats)) + '</div></div></div>';
   }).join('') + '</div>' + note;
