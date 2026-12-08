@@ -98,7 +98,8 @@
       <div class="kpi-content">
         <div class="kpi-label">Total SOF Amount</div>
         <div class="kpi-value" id="pcKpiSof">—</div>
-        <div class="kpi-sub" id="pcKpiSofSub">From the SOF Monitoring sheet</div>
+        <div class="kpi-sub" id="pcKpiSofSub">From the SOF Summary sheet</div>
+        <div class="kpi-sub" id="pcKpiSofSrc" style="font-size:.68rem"></div>
       </div>
     </div>
     <div class="erp-kpi-card kpi-green">
@@ -163,6 +164,7 @@
         <span class="erp-table-subtitle" id="pcSubtitle">Click a row to see the findings and items</span>
       </div>
       <div class="d-flex align-items-center gap-2" id="pcMonitorBtns">
+        <button class="btn btn-sm btn-outline-primary py-0 px-2" id="pcImportBtn" style="display:none" onclick="pcOpenImport()" title="Load the SOF SUMMARY 2026 sheet (CSV or Excel) as the source of SOF Amount"><i class="bi bi-upload me-1"></i>Import SOF Summary</button>
         <button class="btn btn-sm btn-outline-success py-0 px-2" onclick="pcExportExcel()" title="Excel report: Summary, Exceptions and Projects (follows the current filter)"><i class="bi bi-file-earmark-excel me-1"></i>Excel</button>
         <button class="btn btn-sm btn-outline-secondary py-0 px-2" onclick="pcPrint()" title="Print the current list"><i class="bi bi-printer me-1"></i>Print</button>
         <span class="erp-badge" id="pcCount">0 projects</span>
@@ -175,7 +177,7 @@
             <th>JO No.</th>
             <th>SOF No.</th>
             <th>Project</th>
-            <th class="text-end" title="Amount of the SOF, from the SOF Monitoring sheet">SOF Amount</th>
+            <th class="text-end" title="Total Amount of the SOF, from the SOF Summary sheet">SOF Amount</th>
             <th>Client</th>
             <th class="text-center">Items</th>
             <th class="text-end" title="Value of materials released to the project through MRIF">Issued<div class="small fw-normal text-muted">MRIF</div></th>
@@ -200,6 +202,27 @@
 </div>
 
 <!-- DETAIL MODAL -->
+<div class="modal fade" id="pcImportModal" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi bi-upload me-2"></i>Import SOF Summary</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <p class="small text-muted mb-2">SOF Amount comes from the <b>SOF SUMMARY 2026</b> tab (<b>Sales Order No</b> and <b>Total Amount</b>). In Google Sheets open that tab, then <b>File &rarr; Download &rarr; Comma-separated values (.csv)</b>. A full Excel download (.xlsx) also works &mdash; only the SOF SUMMARY tab is read.</p>
+        <input type="file" id="pcImpFile" class="form-control mb-3" accept=".csv,.xlsx,.xls" onchange="pcImportFile(this)">
+        <div id="pcImpPreview"></div>
+        <div class="small text-muted mt-2">Existing SOFs are updated and new ones are added. Nothing is deleted.</div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary" id="pcImpGo" disabled onclick="pcDoImport()"><i class="bi bi-check2 me-1"></i>Import</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="modal fade" id="pcModal" tabindex="-1">
   <div class="modal-dialog modal-xl modal-dialog-scrollable">
     <div class="modal-content">
