@@ -11,7 +11,7 @@ var PC_HIGH_RETURN_PCT = 30;     // returned ≥ nito ng issued = "High returns"
 var PC_ITEM_REFRESH_MS = 15 * 60 * 1000;   // gaano kadalas ulitin ang item-level checks (mabigat na query)
 
 var _pc = {
-  amtSystemic: false, sofStats: null,
+  amtSystemic: false, sofStats: null, src: 'summary', srcNote: '', syncedAt: null,
   rows: [], timer: null, loading: false, sof: {}, sofMissing: false,
   filter: 'all', itemFlags: {}, itemsReady: false, itemsAt: 0, itemsLoading: false, modalItems: []
 };
@@ -106,46 +106,209 @@ async function pcLoad(silent) {
   } finally { _pc.loading = false; }
 }
 
-// SOF Amount: galing sa Google Sheet (SOF MONITORING 2026 → column "SOF AMOUNT"), na naka-sync sa erp_sof_cache.
-// Kapag wala pa ang column na sof_amount sa database, hindi masisira ang page: "—" lang ang ipapakita.
+// SOF Amount — pinagkukunan:
+//   1) erp_sof_summary  ← Google Sheet "SOF SUMMARY 2026" (Sales Order No → Total Amount)   [BAGONG SOURCE]
+//   2) erp_sof_cache    ← "SOF MONITORING 2026" (luma). Gagamitin lang kung hindi pa na-setup / walang laman pa ang erp_sof_summary.
 function pcSofKey(v) { return String(v == null ? '' : v).trim(); }
 function pcSofAmount(r) {
   var k = pcSofKey(r && r.sof_no);
   return k && _pc.sof.hasOwnProperty(k) ? _pc.sof[k] : null;
 }
-function pcMoney(v) { return v === null || v === undefined ? '—' : erpPeso(v); }
+function pcMoney(v) { return v === null || v === undefined ? '\u2014' : erpPeso(v); }
+function pcSrcName() { return _pc.src === 'summary' ? 'SOF Summary' : 'SOF Monitoring'; }
+function pcCanImport() {
+  var r = ''; try { r = localStorage.getItem('ivm_userRole') || ''; } catch (e) {}
+  return r === 'warehouse' || r === 'management';
+}
+
+// Kunin ang amount ng mga SOF na kailangan lang (in chunks, may order=) — walang pagination na walang order
+async function pcFetchAmounts(table, col, list) {
+  var map = {}, found = {}, CH = 80;
+  for (var i = 0; i < list.length; i += CH) {
+    var part = list.slice(i, i + CH).map(function (k) { return '"' + k.replace(/"/g, '') + '"'; }).join(',');
+    var rows = await erpFetchAll(table, 'select=sof_no,' + col + '&sof_no=in.(' + encodeURIComponent(part) + ')&order=sof_no.asc');
+    (rows || []).forEach(function (r) {
+      var k = pcSofKey(r.sof_no);
+      if (!k) return;
+      found[k] = 1;
+      var v = r[col];
+      if (v === null || v === undefined || v === '') return;
+      var n = Number(v);
+      if (isNaN(n)) return;
+      if (!map.hasOwnProperty(k) || n > map[k]) map[k] = n;   // kung may duplicate na SOF, kunin ang pinakamalaki
+    });
+  }
+  return { map: map, found: found };
+}
 
 async function pcLoadSofAmounts() {
   try {
-    // Dati: buong erp_sof_cache ang hinihila (walang order=) kaya kapag lumampas sa 1,000 rows ay
-    // paiba-iba/kulang ang nababasa. Ngayon: ang mga SOF lang ng mga project, in chunks, may order=.
     var wanted = {}, list = [];
     _pc.rows.forEach(function (r) { var k = pcSofKey(r.sof_no); if (k && !wanted[k]) { wanted[k] = 1; list.push(k); } });
-    var map = {}, found = {}, CH = 80;
-    for (var i = 0; i < list.length; i += CH) {
-      var part = list.slice(i, i + CH).map(function (k) { return '"' + k.replace(/"/g, '') + '"'; }).join(',');
-      var rows = await erpFetchAll('erp_sof_cache', 'select=sof_no,sof_amount&sof_no=in.(' + encodeURIComponent(part) + ')&order=sof_no.asc');
-      (rows || []).forEach(function (r) {
-        var k = pcSofKey(r.sof_no);
-        if (!k) return;
-        found[k] = 1;
-        if (r.sof_amount === null || r.sof_amount === undefined || r.sof_amount === '') return;
-        var n = Number(r.sof_amount);
-        if (isNaN(n)) return;
-        if (!map.hasOwnProperty(k) || n > map[k]) map[k] = n;   // kung may duplicate na SOF, kunin ang pinakamalaki
-      });
-    }
-    _pc.sof = map;
+
+    // Alin ang source? Subukan muna ang SOF Summary (table + may laman).
+    var src = 'summary', note = '', syncedAt = null;
+    try {
+      var probe = await erpFetch('erp_sof_summary', 'select=sof_no,synced_at&order=synced_at.desc&limit=1');
+      if (probe && probe.length) syncedAt = probe[0].synced_at;
+      else { src = 'cache'; note = 'empty'; }
+    } catch (e) { src = 'cache'; note = 'missing'; }
+
+    var res = await pcFetchAmounts(src === 'summary' ? 'erp_sof_summary' : 'erp_sof_cache', src === 'summary' ? 'total_amount' : 'sof_amount', list);
+    _pc.sof = res.map;
     _pc.sofMissing = false;
-    var withAmt = Object.keys(map).filter(function (k) { return map[k] > 0; }).length;
-    _pc.sofStats = { requested: list.length, inCache: Object.keys(found).length, withAmount: withAmt };
-    console.info('[ProjectCosting] SOF Amount: ' + withAmt + ' of ' + list.length + ' SOFs have an amount (' + Object.keys(found).length + ' found in erp_sof_cache)');
+    _pc.src = src; _pc.srcNote = note; _pc.syncedAt = syncedAt;
+    var withAmt = Object.keys(res.map).filter(function (k) { return res.map[k] > 0; }).length;
+    _pc.sofStats = { requested: list.length, inCache: Object.keys(res.found).length, withAmount: withAmt };
+    console.info('[ProjectCosting] SOF Amount source: ' + (src === 'summary' ? 'erp_sof_summary' : 'erp_sof_cache (' + note + ')') + ' \u2014 ' + withAmt + ' of ' + list.length + ' SOFs have an amount');
   } catch (err) {
     console.warn('[ProjectCosting] SOF amount not available:', err);
     _pc.sof = {};
     _pc.sofMissing = true;
     _pc.sofStats = null;
   }
+}
+
+// ═══════════════════════════════════════════════════════════
+// IMPORT — SOF SUMMARY 2026 (CSV / Excel) → erp_sof_summary
+// Binabasa ang columns ayon sa pangalan ng header (hindi sa posisyon): "Sales Order No" at "Total Amount"
+// ═══════════════════════════════════════════════════════════
+function pcNormHead(v) { return String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9]/g, ''); }
+function pcHeadIdx(heads, prefix) {
+  for (var i = 0; i < heads.length; i++) if (heads[i].indexOf(prefix) === 0) return i;
+  return -1;
+}
+function pcCleanSofNo(v) {
+  if (typeof v === 'number') return (isFinite(v) && v > 0 && Math.floor(v) === v) ? String(v) : '';
+  var s = String(v == null ? '' : v).trim().replace(/\.0+$/, '');
+  return /\d/.test(s) ? s : '';
+}
+function pcToAmount(v) {
+  if (typeof v === 'number') return isFinite(v) ? v : null;
+  var s = String(v == null ? '' : v).trim();
+  if (!s) return null;
+  var neg = /^\(.*\)$/.test(s) || /^-/.test(s);
+  s = s.replace(/[^0-9.]/g, '');
+  if (!s || s === '.') return null;
+  var n = parseFloat(s);
+  return isNaN(n) ? null : (neg ? -n : n);
+}
+function pcTxt(v) { return String(v == null ? '' : v).trim(); }
+
+// aoa = array of rows (galing sa sheet). Hinahanap ang header row sa unang 15 rows (may totals sa row 1 ng sheet).
+function pcParseSummary(aoa) {
+  var hdr = -1, c = {};
+  for (var r = 0; r < Math.min(aoa.length, 15); r++) {
+    var heads = (aoa[r] || []).map(pcNormHead);
+    var so = pcHeadIdx(heads, 'salesorder'), am = pcHeadIdx(heads, 'totalamount');
+    if (so !== -1 && am !== -1) {
+      hdr = r;
+      c = { so: so, am: am, po: pcHeadIdx(heads, 'pono'), jo: pcHeadIdx(heads, 'jono'), client: pcHeadIdx(heads, 'clientname'), project: pcHeadIdx(heads, 'projectname') };
+      break;
+    }
+  }
+  if (hdr === -1) return { error: 'Hindi nahanap ang header na "Sales Order No" at "Total Amount". Siguraduhing ang SOF SUMMARY 2026 tab ang gamit mo.' };
+
+  var map = {}, order = [], st = { read: 0, withAmount: 0, blank: 0, zero: 0, duplicates: 0, skipped: 0, total: 0 };
+  for (var i = hdr + 1; i < aoa.length; i++) {
+    var row = aoa[i] || [];
+    var rawSo = row[c.so];
+    if (rawSo === '' || rawSo === null || rawSo === undefined) continue;          // walang SOF = hindi data row
+    var sof = pcCleanSofNo(rawSo);
+    if (!sof) { st.skipped++; continue; }
+    var amt = pcToAmount(row[c.am]);
+    var rec = { sof_no: sof, po_no: c.po === -1 ? '' : pcTxt(row[c.po]), jo_no: c.jo === -1 ? '' : pcTxt(row[c.jo]),
+                client_name: c.client === -1 ? '' : pcTxt(row[c.client]), project_name: c.project === -1 ? '' : pcTxt(row[c.project]), total_amount: amt };
+    st.read++;
+    if (map.hasOwnProperty(sof)) {
+      st.duplicates++;
+      var old = map[sof];
+      if ((rec.total_amount === null ? -Infinity : rec.total_amount) > (old.total_amount === null ? -Infinity : old.total_amount)) map[sof] = rec;   // pinakamalaki ang panalo
+    } else { map[sof] = rec; order.push(sof); }
+  }
+  var rows = order.map(function (k) { return map[k]; });
+  rows.forEach(function (x) {
+    if (x.total_amount === null) st.blank++;
+    else if (x.total_amount === 0) st.zero++;
+    else { st.withAmount++; st.total += x.total_amount; }
+  });
+  st.total = Math.round(st.total * 100) / 100;
+  return { rows: rows, stats: st };
+}
+
+var _pcImp = { rows: null, stats: null };
+function pcOpenImport() {
+  _pcImp = { rows: null, stats: null };
+  document.getElementById('pcImpFile').value = '';
+  document.getElementById('pcImpPreview').innerHTML = '';
+  document.getElementById('pcImpGo').disabled = true;
+  bootstrap.Modal.getOrCreateInstance(document.getElementById('pcImportModal')).show();
+}
+
+function pcImportFile(input) {
+  var f = input.files && input.files[0];
+  var box = document.getElementById('pcImpPreview'), go = document.getElementById('pcImpGo');
+  go.disabled = true; _pcImp = { rows: null, stats: null };
+  if (!f) { box.innerHTML = ''; return; }
+  if (typeof XLSX === 'undefined') { box.innerHTML = '<div class="text-danger small">The Excel library did not load. Check your internet and refresh the page.</div>'; return; }
+  box.innerHTML = '<div class="text-muted small">Reading ' + erpEsc(f.name) + '\u2026</div>';
+  var rd = new FileReader();
+  rd.onerror = function () { box.innerHTML = '<div class="text-danger small">Could not read the file.</div>'; };
+  rd.onload = function (ev) {
+    try {
+      var wb = XLSX.read(new Uint8Array(ev.target.result), { type: 'array' });
+      var names = wb.SheetNames || [], pick = null, i;
+      for (i = 0; i < names.length; i++) if (/sof\s*summary/i.test(names[i])) { pick = names[i]; break; }
+      if (!pick && names.length === 1) pick = names[0];
+      if (!pick) throw new Error('Walang tab na "SOF SUMMARY 2026" sa file. Mga tab na nakita: ' + names.slice(0, 8).join(', '));
+      var aoa = XLSX.utils.sheet_to_json(wb.Sheets[pick], { header: 1, raw: true, defval: '' });
+      var out = pcParseSummary(aoa);
+      if (out.error) throw new Error(out.error);
+      if (!out.rows.length) throw new Error('Walang SOF row na nabasa sa tab na "' + pick + '".');
+      _pcImp = out;
+      var st = out.stats;
+      var sample = out.rows.slice(0, 3).map(function (x) { return erpEsc(x.sof_no) + ' \u2014 ' + erpEsc(x.client_name || '\u2014') + ' \u2014 ' + (x.total_amount === null ? 'no amount' : erpPeso(x.total_amount)); }).join('<br>');
+      box.innerHTML =
+        '<div class="border rounded p-2 small">' +
+        '<div class="mb-1"><i class="bi bi-check-circle text-success me-1"></i>Tab: <b>' + erpEsc(pick) + '</b></div>' +
+        '<div><b>' + erpNum(out.rows.length) + '</b> SOFs found \u2022 <b>' + erpNum(st.withAmount) + '</b> with an amount' +
+          (st.blank + st.zero ? ' \u2022 <span class="text-warning-emphasis">' + erpNum(st.blank + st.zero) + ' blank or 0</span>' : '') + '</div>' +
+        '<div>Total Amount: <b>' + erpPeso(st.total) + '</b> <span class="text-muted">(compare with the total at the top of the sheet)</span></div>' +
+        (st.duplicates ? '<div class="text-warning-emphasis">' + erpNum(st.duplicates) + ' duplicate SOF row(s) \u2014 the larger amount is used.</div>' : '') +
+        (st.skipped ? '<div class="text-muted">' + erpNum(st.skipped) + ' row(s) skipped (no valid SOF number).</div>' : '') +
+        '<div class="text-muted mt-1" style="font-size:.74rem">' + sample + '</div></div>';
+      go.disabled = false;
+    } catch (err) {
+      box.innerHTML = '<div class="text-danger small"><i class="bi bi-x-circle me-1"></i>' + erpEsc(err.message || err) + '</div>';
+    }
+  };
+  rd.readAsArrayBuffer(f);
+}
+
+async function pcDoImport() {
+  if (!_pcImp.rows || !_pcImp.rows.length) return;
+  var go = document.getElementById('pcImpGo'), orig = go.innerHTML;
+  go.disabled = true; go.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Importing\u2026';
+  try {
+    var now = new Date().toISOString(), rows = _pcImp.rows.map(function (x) { var o = {}; for (var k in x) o[k] = x[k]; o.synced_at = now; return o; });
+    for (var i = 0; i < rows.length; i += 400) {
+      var res = await fetch(erpUrl('erp_sof_summary') + '?on_conflict=sof_no', {
+        method: 'POST', headers: erpHeaders({ 'Prefer': 'resolution=merge-duplicates,return=minimal' }),
+        body: JSON.stringify(rows.slice(i, i + 400))
+      });
+      if (!res.ok) {
+        var t = await res.text();
+        throw new Error(res.status === 404 || /PGRST205|relation|schema cache/i.test(t)
+          ? 'Ang table na erp_sof_summary ay wala pa sa Supabase. I-run muna ang sof-summary-table.sql.'
+          : 'Import failed (' + res.status + '): ' + t.slice(0, 200));
+      }
+    }
+    bootstrap.Modal.getInstance(document.getElementById('pcImportModal')).hide();
+    erpShowToast('\u2705 SOF Summary imported \u2014 ' + rows.length + ' SOFs', 'success');
+    await pcLoad();
+  } catch (err) {
+    erpShowToast(String(err.message || err), 'danger');
+  } finally { go.innerHTML = orig; go.disabled = !_pcImp.rows; }
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -214,7 +377,7 @@ function pcFlagText(r, flag, stats) {
     case 'OVER': return 'SOF ' + k + ' has used ' + erpPeso(a.sofUsed) + ' of ' + erpPeso(a.amt) + ' (' + a.pct.toFixed(1) + '%) \u2014 ' + erpPeso(Math.abs(a.variance)) + ' over the SOF Amount.' + (a.shared ? ' Shared by ' + a.sharedJos.length + ' JOs: ' + a.sharedJos.join(', ') + '.' : '');
     case 'NEAR': return 'SOF ' + k + ' is at ' + a.pct.toFixed(1) + '% of its SOF Amount \u2014 only ' + erpPeso(a.variance) + ' left.';
     case 'NO_SOF': return 'Materials worth ' + erpPeso(r.issued_cost) + ' were issued but there is no SOF No., so there is no budget to compare with. Check the SOF No. on the MRIF.';
-    case 'NO_AMT': return 'SOF ' + k + ' has no SOF Amount in the SOF Monitoring sheet. Fill in the amount so the budget check can run.';
+    case 'NO_AMT': return 'SOF ' + k + ' has no SOF Amount on the ' + pcSrcName() + ' sheet. Fill in the Total Amount so the budget check can run.';
     case 'ZERO_COST': return 'Items were issued but the project cost is \u20B10 \u2014 the items have no unit cost in the Inventory Master.';
     case 'NO_UC': return pcNum(noCost) + ' issued item(s) have no unit cost, so the project cost is understated' + codes(st.noCostCodes) + '. Set the unit cost in Stock Monitor or on the MRR.';
     case 'NEG_NET': return 'Returned (MRS) ' + erpPeso(r.returned_cost) + ' is more than issued (MRIF) ' + erpPeso(r.issued_cost) + ', so the net cost is negative. The MRS may be posted to the wrong JO/SOF.';
@@ -317,16 +480,21 @@ function pcRenderMonitor() {
       : '<i class="bi bi-check-circle text-success me-1"></i><span class="text-success">No budget, cost or return discrepancies found</span>' + (_pc.amtSystemic ? ' <span class="text-muted">(SOF Amount incomplete \u2014 see below)</span>' : '');
   }
 
-  // Iisang babala kung kulang ang SOF Amount sa halos lahat (hindi na kailangang i-flag ang bawat project)
+  // Babala tungkol sa source ng SOF Amount (hindi na kailangang i-flag ang bawat project)
   if (banner) {
-    var st = _pc.sofStats;
-    if (_pc.amtSystemic && st) {
+    var st = _pc.sofStats, btn = pcCanImport() ? ' <button type="button" class="btn btn-sm btn-outline-dark py-0 ms-1" onclick="pcOpenImport()"><i class="bi bi-upload me-1"></i>Import SOF Summary</button>' : '';
+    if (_pc.src !== 'summary' && st) {
+      banner.style.display = '';
+      banner.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i><b>The SOF Summary source is not ready yet</b> \u2014 ' +
+        (_pc.srcNote === 'missing' ? 'the <code>erp_sof_summary</code> table does not exist in Supabase (run <code>sof-summary-table.sql</code>)' : 'the table has no data yet') +
+        '. Showing the old SOF Monitoring amounts for now (' + erpNum(st.withAmount) + ' of ' + erpNum(st.requested) + ' SOFs have an amount).' + btn;
+    } else if (_pc.amtSystemic && st) {
       var missing = st.requested - st.withAmount, notIn = st.requested - st.inCache, blank = st.inCache - st.withAmount;
       banner.style.display = '';
       banner.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i><b>SOF Amount is missing for ' + erpNum(missing) + ' of ' + erpNum(st.requested) + ' SOFs</b>, so the budget % cannot be checked for them. ' +
-        (notIn > 0 ? '<b>' + erpNum(notIn) + '</b> are not in the SOF cache at all' : '') + (notIn > 0 && blank > 0 ? ' and ' : '') +
-        (blank > 0 ? '<b>' + erpNum(blank) + '</b> are in the cache but the amount is blank or 0' : '') +
-        '. Check that the SOF Monitoring sheet has the SOF AMOUNT filled in and that its sync to the system has run.';
+        (notIn > 0 ? '<b>' + erpNum(notIn) + '</b> are not on the SOF Summary sheet' : '') + (notIn > 0 && blank > 0 ? ' and ' : '') +
+        (blank > 0 ? '<b>' + erpNum(blank) + '</b> are on the sheet but the Total Amount is blank or 0' : '') +
+        '. Check the SOF SUMMARY 2026 tab, then sync or import it again.' + btn;
     } else banner.style.display = 'none';
   }
 }
@@ -373,6 +541,20 @@ function pcRender() {
     ? 'No SOF Amount in the database yet'
     : withSof + ' of ' + Object.keys(_pc.sofAgg || {}).length + ' SOFs have an amount' +
       (sofTotal > 0 ? ' \u2022 Cost ' + (costVsSof / sofTotal * 100).toFixed(1) + '% of those' : '');
+  var srcEl = document.getElementById('pcKpiSofSrc');
+  if (srcEl) {
+    var when = '', stale = false;
+    if (_pc.src === 'summary' && _pc.syncedAt) {
+      var d = new Date(_pc.syncedAt);
+      when = ' \u2022 synced ' + d.toLocaleString('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+      stale = (Date.now() - d.getTime()) > 3 * 24 * 3600 * 1000;
+    }
+    srcEl.textContent = _pc.sofMissing ? '' : (_pc.src === 'summary' ? 'Source: SOF Summary sheet' + when + (stale ? ' (over 3 days old)' : '')
+      : 'Source: SOF Monitoring (old) \u2014 SOF Summary not ready');
+    srcEl.style.color = (stale || _pc.src !== 'summary') ? '#b45309' : '';
+  }
+  var impBtn = document.getElementById('pcImportBtn');
+  if (impBtn) impBtn.style.display = pcCanImport() ? '' : 'none';
   document.getElementById('pcKpiNet').textContent = erpPeso(sum('net_cost'));
   document.getElementById('pcKpiIssued').textContent = erpPeso(sum('issued_cost'));
   document.getElementById('pcKpiReturned').textContent = erpPeso(sum('returned_cost'));
@@ -532,7 +714,7 @@ function pcSummaryHtml(proj) {
   } else if (!sofKey) {
     html += '<div class="border rounded p-2 text-muted small">This project has no SOF No., so there is no SOF Amount to compare against.</div>';
   } else if (sofAmt === null || !(sofAmt > 0)) {
-    html += '<div class="border rounded p-2 text-muted small">No SOF Amount recorded for SOF ' + erpEsc(sofKey) + ' in the SOF Monitoring sheet.</div>';
+    html += '<div class="border rounded p-2 text-muted small">No SOF Amount recorded for SOF ' + erpEsc(sofKey) + ' on the ' + pcSrcName() + ' sheet.</div>';
   } else {
     // other JOs under the same SOF also spend from this SOF Amount
     var sameSof = _pc.rows.filter(function (r) { return pcSofKey(r.sof_no) === sofKey; });
@@ -542,7 +724,7 @@ function pcSummaryHtml(proj) {
     var pct = sofCost / sofAmt * 100, left = sofAmt - sofCost;
     var barCls = pct > 100 ? 'bg-danger' : (pct >= 90 ? 'bg-warning' : 'bg-success');
     html += '<div class="d-flex flex-wrap gap-2 mb-2">' +
-      pcStat('SOF Amount', erpPeso(sofAmt), 'Amount on the SOF Monitoring sheet') +
+      pcStat('SOF Amount', erpPeso(sofAmt), 'Total Amount on the ' + pcSrcName() + ' sheet') +
       pcStat('Used', erpPeso(sofCost), others.length ? 'Project Cost of all ' + (others.length + 1) + ' JOs on this SOF' : 'Project Cost of this JO') +
       pcStat(left < 0 ? 'Over SOF Amount' : 'Remaining', erpPeso(Math.abs(left)), 'SOF Amount − Used', left < 0 ? 'border-danger text-danger' : '') +
       pcStat('% Used', pct.toFixed(1) + '%', pct > 100 ? 'Over the SOF Amount' : (pct >= 90 ? 'Almost fully used' : 'Within the SOF Amount')) +
