@@ -842,6 +842,26 @@
     document.head.appendChild(sc);
   }
 
+  // Maikling pagbati para sa Management — isang beses lang bawat login session
+  function _showExecWelcome(userInfo) {
+    try {
+      if (sessionStorage.getItem('erp_exec_welcome') === '1') return;
+      sessionStorage.setItem('erp_exec_welcome', '1');
+      var h = Number(new Date().toLocaleString('en-US', { timeZone: 'Asia/Manila', hour: 'numeric', hour12: false })) % 24;
+      var greet = h < 12 ? 'Good morning' : (h < 18 ? 'Good afternoon' : 'Good evening');
+      var first = String(userInfo.fullname || '').trim().split(/\s+/)[0] || '';
+      first = first.charAt(0).toUpperCase() + first.slice(1).toLowerCase();
+      var card = document.createElement('div');
+      card.className = 'erp-exec-welcome';
+      card.innerHTML = '<div class="erp-exec-welcome-gem"><i class="bi bi-gem"></i></div>' +
+        '<div><div class="erp-exec-welcome-title">' + greet + (first ? ', ' + _escapeHtml(first) : '') + '</div>' +
+        '<div class="erp-exec-welcome-sub">Welcome back to GEMCOR ERP. You have full access.</div></div>';
+      document.body.appendChild(card);
+      requestAnimationFrame(function() { card.classList.add('show'); });
+      setTimeout(function() { card.classList.remove('show'); setTimeout(function() { card.remove(); }, 500); }, 5200);
+    } catch (e) {}
+  }
+
   function _buildTopbar(userInfo, currentPage) {
     var topbar = document.createElement('div');
     topbar.id = 'erpThinTopbar';
@@ -874,7 +894,7 @@
             '<div class="erp-user-avatar">' + _avatarInner(userInfo) + '</div>' +
             '<div class="erp-user-info">' +
               '<div class="erp-user-name">' + _escapeHtml(userInfo.fullname || 'User') + '</div>' +
-              '<div class="erp-user-role">' + _escapeHtml(userInfo.role || 'user') + '</div>' +
+              '<div class="erp-user-role">' + (userInfo.role === 'management' ? '<i class="bi bi-gem erp-exec-gem"></i> Executive' : _escapeHtml(userInfo.role || 'user')) + '</div>' +
             '</div>' +
             '<i class="bi bi-chevron-down erp-user-caret"></i>' +
           '</button>' +
@@ -1022,6 +1042,14 @@
 
     document.body.classList.add('erp-has-sidebar');
     if (_isCollapsed()) document.body.classList.add('erp-sidebar-collapsed');
+
+    // Management (may-ari): premium na itsura — gold accent, "Executive" tag at maikling pagbati
+    if (userRole === 'management') {
+      document.body.classList.add('erp-role-management');
+      var bsub = sidebar.querySelector('.erp-sidebar-brand-sub');
+      if (bsub) bsub.textContent = 'Executive Suite';
+      setTimeout(function() { _showExecWelcome(userInfo); }, 900);
+    }
 
     if (typeof initNotifications === 'function') {
       setTimeout(function() { try { initNotifications(); } catch(e) {} }, 100);

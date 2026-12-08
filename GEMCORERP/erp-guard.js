@@ -10,6 +10,11 @@
   var RETURN_KEY = 'ivm_erpReturnUrl';
   var MAIN_LOGIN = '../index.html';
 
+  // Management = may-ari ng negosyo: buong access sa lahat ng business pages (puwedeng mag-message, mag-edit, mag-approve).
+  // Technical pages (User Management, Supabase Admin, System Health) ay para sa Dev (IT) pa rin.
+  // Gusto mo bang ibalik sa view-only? Gawing true ang linyang ito.
+  var MANAGEMENT_READ_ONLY = false;
+
   // Pages na pwedeng i-access ng production users
   var PRODUCTION_ALLOWED = [
     'my-requests.html',
@@ -61,7 +66,7 @@
       // Block any write request (defense in depth). Read RPCs (POST /rpc/...) and
       // housekeeping tables (notifications / chat / presence / locks) stay allowed.
       var _fetch = window.fetch;
-      var SAFE = /\/rest\/v1\/rpc\/(get_|erp_get_|erp_sof_get_|list_|search_|verify_|erp_search)|notif|alert|chat|presence|heartbeat|avatar|profile|password|setting|log_|erp_doc_open/i;
+      var SAFE = /\/rest\/v1\/rpc\/(get_|erp_get_|erp_sof_get_|list_|search_|verify_|erp_search)|\/rest\/v1\/messages|notif|alert|chat|presence|heartbeat|avatar|profile|password|setting|log_|erp_doc_open/i;
       window.fetch = function(input, init) {
         try {
           var url = (typeof input === 'string') ? input : (input && input.url) || '';
@@ -96,7 +101,7 @@
     'warehouse-kpi.html'
   ];
 
-  // Technical pages: Dev (IT) only. Management / Dev see every business page VIEW-ONLY.
+  // Technical pages: Dev (IT) only. Dev sees every business page VIEW-ONLY; Management has full access (see MANAGEMENT_READ_ONLY).
   var TECH_PAGES = ['admin-users.html', 'admin-supabase.html', 'system-health.html'];
   var ROLE_HOME_G = { procurement: 'mrr-monitoring.html', finance: 'mrif-monitoring.html', production: 'my-requests.html', management: 'management-dashboard.html', dev: 'admin-users.html', warehouse: 'management-dashboard.html' };
   function _viewOnlyToast(role) {
@@ -155,10 +160,14 @@
       if (TECH_PAGES.indexOf(currentPage) === -1 && currentPage !== 'tickets.html') _applyReadOnly('dev');   // Dev manages tickets on tickets.html
       return;
     }
-    // Management: every business page, view-only (CAPEX approval is the one allowed write, see capexPatch)
+    // Management: every business page. Full access by default (see MANAGEMENT_READ_ONLY above).
     if (role === 'management') {
-      _applyReadOnly('management');
-      console.log('[ERP Guard] ✓ Management (view only): ' + currentPage);
+      if (MANAGEMENT_READ_ONLY) {
+        _applyReadOnly('management');
+        console.log('[ERP Guard] ✓ Management (view only): ' + currentPage);
+      } else {
+        console.log('[ERP Guard] ✓ Management (full access): ' + currentPage);
+      }
       return;
     }
 

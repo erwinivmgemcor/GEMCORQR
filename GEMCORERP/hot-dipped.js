@@ -61,8 +61,8 @@ function hdSortLines(a) { return (a || []).slice().sort(function (x, y) { return
 
 document.addEventListener('DOMContentLoaded', function () {
   HD.role = (localStorage.getItem('ivm_userRole') || '').toLowerCase();
-  // same rule as the AR page: warehouse (or an admin who is not management / dev) can record; everyone else is view-only
-  HD.canEdit = HD.role === 'warehouse' || (hdIsAdmin() && HD.role !== 'management' && HD.role !== 'dev');
+  // same rule as the AR page: warehouse, management (or an admin who is not dev) can record; everyone else is view-only
+  HD.canEdit = HD.role === 'warehouse' || HD.role === 'management' || (hdIsAdmin() && HD.role !== 'dev');
   hdHealth(); hdLoad();
 });
 async function hdHealth() {

@@ -32,7 +32,7 @@ function arErr(e) { var m = String(e && e.message || e); var x = /"message":"([^
 document.addEventListener('DOMContentLoaded', function () {
   AR.role = (localStorage.getItem('ivm_userRole') || '').toLowerCase();
   AR.user = localStorage.getItem('ivm_username') || ''; AR.full = localStorage.getItem('ivm_userFullname') || AR.user;
-  AR.canEdit = AR.role === 'warehouse' || (arIsAdmin() && AR.role !== 'management' && AR.role !== 'dev');
+  AR.canEdit = AR.role === 'warehouse' || AR.role === 'management' || (arIsAdmin() && AR.role !== 'dev');
   if (!AR.canEdit) document.body.classList.add('ar-readonly');
   AR.st = arpDefaults();
   arHealth(); arLoad();

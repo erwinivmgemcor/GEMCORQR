@@ -10,7 +10,7 @@
 // ============================================================
 
 // Who may tag items (edit this list to change). Roles come from localStorage 'ivm_userRole'.
-var FA_EDIT_ROLES = ['warehouse', 'finance'];
+var FA_EDIT_ROLES = ['warehouse', 'finance', 'management'];
 // Who may set the classification (accounting decision). Narrow to ['finance'] if you want accounting only.
 var FA_CAPITAL_ROLES = ['warehouse', 'finance'];
 

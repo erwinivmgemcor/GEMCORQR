@@ -1665,3 +1665,49 @@ html, body {
 .erp-editreq-toast span { font-size: .78rem; color: #6b7280; }
 .erp-editreq-toast button { border: 0; background: transparent; font-size: 1.3rem; line-height: 1; color: #9ca3af; cursor: pointer; }
 @keyframes erpEditReqIn { from { transform: translateY(20px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* ============================================================
+   MANAGEMENT / EXECUTIVE — premium touches (body.erp-role-management)
+   ============================================================ */
+body.erp-role-management .erp-user-avatar {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px #C9A24B !important;
+}
+body.erp-role-management .erp-user-role {
+  color: #A8802A !important;
+  letter-spacing: 0.08em !important;
+}
+body.erp-role-management .erp-exec-gem { font-size: 0.62rem; margin-right: 2px; }
+body.erp-role-management .erp-sidebar-brand-sub {
+  color: #D9B866 !important;
+  letter-spacing: 0.06em !important;
+  text-transform: uppercase !important;
+  font-size: 0.6rem !important;
+  font-weight: 600 !important;
+}
+body.erp-role-management .erp-sidebar-brand {
+  border-bottom: 1px solid rgba(201, 162, 75, 0.35) !important;
+}
+body.erp-role-management .erp-user-dropdown-header .erp-user-avatar.erp-user-avatar-lg {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px #C9A24B !important;
+}
+
+.erp-exec-welcome {
+  position: fixed; top: 74px; right: 22px; z-index: 100001;
+  display: flex; align-items: center; gap: 12px;
+  min-width: 260px; max-width: 340px; padding: 12px 18px 12px 14px;
+  background: linear-gradient(135deg, #0F2742 0%, #1B3A63 100%);
+  color: #fff; border-radius: 14px; border-left: 4px solid #C9A24B;
+  box-shadow: 0 14px 36px rgba(15, 39, 66, 0.35);
+  opacity: 0; transform: translateY(-10px);
+  transition: opacity .4s ease, transform .4s ease;
+  pointer-events: none;
+}
+.erp-exec-welcome.show { opacity: 1; transform: translateY(0); }
+.erp-exec-welcome-gem {
+  width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(201, 162, 75, 0.18); color: #E3C375; font-size: 1rem;
+}
+.erp-exec-welcome-title { font-size: 0.92rem; font-weight: 700; letter-spacing: -0.01em; }
+.erp-exec-welcome-sub { font-size: 0.74rem; color: #C9D6E8; margin-top: 2px; }
+@media (max-width: 600px) { .erp-exec-welcome { right: 10px; left: 10px; max-width: none; } }

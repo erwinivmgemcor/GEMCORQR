@@ -9,7 +9,7 @@
 
 var SC_SALES = 'erp_scrap_sales';
 var SC_LINES = 'erp_scrap_sale_lines';
-var SC_EDIT_ROLES = ['warehouse'];   // who may create / edit / delete the Scrap Selling Form
+var SC_EDIT_ROLES = ['warehouse', 'management'];   // who may create / edit / delete the Scrap Selling Form
 var SC_AR_ROLES = ['finance'];       // who attaches the AR No. (Finance issues the receipt, then warehouse is notified)
 
 // Standard classes (same names as the 2026 Excel log). Any other class typed in is kept and shows up too.
