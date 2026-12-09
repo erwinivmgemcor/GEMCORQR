@@ -185,11 +185,11 @@ function pmParseMaster(aoa) {
   var statusCol = -1, ad = heads.indexOf('actualdelivery');
   if (ad !== -1) {
     var cand = ad + 2, tot = 0, okc = 0;
-    for (var rr = hdr + 1; rr < Math.min(aoa.length, hdr + 400); rr++) {
+    for (var rr = hdr + 1; rr < aoa.length; rr++) {      // buong tab: ang CANCELLED ay kakaunti at nasa ibaba rin
       var cv = pmClean((aoa[rr] || [])[cand]); if (!cv) continue; tot++;
       if (/COMPLETED|ON PROCESS|CANCEL|REMOV|REW/i.test(cv)) okc++;
     }
-    if (tot >= 5 && okc / tot >= 0.8) statusCol = cand;
+    if (tot >= 3 && okc / tot >= 0.8) statusCol = cand;
   }
   if (statusCol === -1) notes.push('Hindi nahanap ang STATUS column (ON PROCESS / COMPLETED / CANCELLED). Ang CANCELLED ay huhulihin na lang mula sa Logistics/QC remarks.');
 
