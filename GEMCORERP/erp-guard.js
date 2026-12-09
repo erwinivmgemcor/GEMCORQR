@@ -27,7 +27,7 @@
     'block-blast.html',  // Break Room (laro)
     'about.html',        // About / FAQs / Process flow
     'sof-tracker.html',  // SOF Tracker (view-only for production)
-    'plant-monitor.html', // Catmon Plant Monitoring (view-only; import = Warehouse / Management lang)
+    'plant-monitor.html', // Catmon Plant Monitoring (Production/Warehouse/Management nag-a-update; iba view-only; import = Warehouse/Management)
     'item-catalog.html', // Item Catalog (read-only: code, description, category, unit)
     'capex.html',        // CAPEX: employee files own request, sees only own (see capex.js)
     'tickets.html'       // Tickets: report a bug / request a function, sees only own tickets (see tickets.js)
@@ -206,7 +206,7 @@
   if (role === 'production') {
     if (PRODUCTION_ALLOWED.indexOf(currentPage) !== -1) {
       // SOF Tracker is view-only for production: hides Manual Allocate / Release and blocks writes on this page
-      if (currentPage === 'sof-tracker.html' || currentPage === 'plant-monitor.html') _applyReadOnly('production');
+      if (currentPage === 'sof-tracker.html') _applyReadOnly('production');   // plant-monitor: Production ang nag-a-update ng sarili nilang department
       console.log('[ERP Guard] ✓ Production access: ' + currentPage);
       return;
     }

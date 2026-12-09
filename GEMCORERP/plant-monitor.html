@@ -27,6 +27,7 @@
 <script defer src="erp-nav.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script defer src="plant-monitor.js"></script>
+<script defer src="plant-monitor-edit.js"></script>
 <script defer src="notif-alerts.js"></script>
 <script defer src="notifications.js"></script>
 <script defer src="js/update.js"></script>
@@ -194,11 +195,12 @@
           <span class="pm-dim">&bull; Program &rarr; Wiring &bull; QC &bull; Delivery</span></div>
         <span class="erp-badge" id="pmListCount">0 lines</span>
       </div>
+      <div class="pm-bulkbar" id="pmBulkBar" style="display:none"></div>
       <div class="erp-table-wrap">
         <table class="erp-table pm-table">
           <thead>
             <tr>
-              <th>SOF / JO</th>
+              <th><input type="checkbox" class="pm-rowsel" id="pmSelPage" title="Select all lines on this page" onchange="pmSelPage(this.checked)" style="display:none">SOF / JO</th>
               <th>Client / Project</th>
               <th>Item</th>
               <th>Received &rarr; Committed</th>
@@ -238,6 +240,28 @@
       <div class="modal-footer">
         <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
         <button type="button" class="btn btn-primary" id="pmImpGo" disabled onclick="pmDoImport()"><i class="bi bi-check2 me-1"></i>Import</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- BULK UPDATE MODAL -->
+<div class="modal fade" id="pmBulkModal" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi bi-pencil-square me-2"></i>Update <span id="pmBulkCount">0</span> selected lines</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <label class="form-label small fw-bold">Department</label>
+        <select class="form-select form-select-sm mb-3" id="pmBulkSec" onchange="pmBulkFields()"></select>
+        <div class="pm-edit-grid" id="pmBulkFields"></div>
+        <div class="small text-muted mt-3" id="pmBulkNote"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary" id="pmBulkGo" onclick="pmBulkSave()"><i class="bi bi-check2 me-1"></i>Apply to selected</button>
       </div>
     </div>
   </div>
