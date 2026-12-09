@@ -27,6 +27,7 @@
     'block-blast.html',  // Break Room (laro)
     'about.html',        // About / FAQs / Process flow
     'sof-tracker.html',  // SOF Tracker (view-only for production)
+    'plant-monitor.html', // Catmon Plant Monitoring (view-only; import = Warehouse / Management lang)
     'item-catalog.html', // Item Catalog (read-only: code, description, category, unit)
     'capex.html',        // CAPEX: employee files own request, sees only own (see capex.js)
     'tickets.html'       // Tickets: report a bug / request a function, sees only own tickets (see tickets.js)
@@ -34,8 +35,8 @@
   
   // Procurement / Finance: read-only, specific pages only
   var VIEWER_PAGES = {
-    procurement: ['mrr-monitoring.html', 'prf-monitor.html', 'capex.html', 'replenishment.html', 'sof-tracker.html', 'item-catalog.html', 'chat.html', 'about.html', 'block-blast.html', 'tickets.html'],
-    finance: ['management-dashboard.html', 'mrif-monitoring.html', 'project-costing.html', 'scrap-monitor.html', 'capex.html', 'item-catalog.html', 'chat.html', 'about.html', 'block-blast.html', 'tickets.html']
+    procurement: ['mrr-monitoring.html', 'prf-monitor.html', 'capex.html', 'replenishment.html', 'sof-tracker.html', 'plant-monitor.html', 'item-catalog.html', 'chat.html', 'about.html', 'block-blast.html', 'tickets.html'],
+    finance: ['management-dashboard.html', 'mrif-monitoring.html', 'project-costing.html', 'plant-monitor.html', 'scrap-monitor.html', 'capex.html', 'item-catalog.html', 'chat.html', 'about.html', 'block-blast.html', 'tickets.html']
   };
   var VIEWER_HOME = { procurement: 'mrr-monitoring.html', finance: 'mrif-monitoring.html' };
 
@@ -43,7 +44,7 @@
   var READONLY_WRITE_FNS = [
     'openTransmittalModal', 'trnReleaseMrr', 'trnReleaseAll', 'trnAddMrr', 'openEditPrfItems', 'openEditPrfNo', 'bulkUpdateStatus',
     'prfSyncAndRecompute', 'savePoEdit', 'openPoEditModal', 'saveEditPrfItems', 'saveEditedPrfNo',
-    'prfCancel', 'addEditPrfItem', 'editPrfRemoveItem', 'sofOpenManual', 'sofReleaseItem', 'sofManualSubmit'
+    'prfCancel', 'addEditPrfItem', 'editPrfRemoveItem', 'sofOpenManual', 'sofReleaseItem', 'sofManualSubmit', 'pmOpenImport'
   ];
 
   function _applyReadOnly(role) {
@@ -205,7 +206,7 @@
   if (role === 'production') {
     if (PRODUCTION_ALLOWED.indexOf(currentPage) !== -1) {
       // SOF Tracker is view-only for production: hides Manual Allocate / Release and blocks writes on this page
-      if (currentPage === 'sof-tracker.html') _applyReadOnly('production');
+      if (currentPage === 'sof-tracker.html' || currentPage === 'plant-monitor.html') _applyReadOnly('production');
       console.log('[ERP Guard] ✓ Production access: ' + currentPage);
       return;
     }

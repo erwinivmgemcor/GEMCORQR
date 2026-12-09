@@ -75,6 +75,20 @@
       ]
     },
     {
+      // Catmon Plant — lahat ng department ay nag-a-update sa sheet; dito makikita ang consolidated na dashboard
+      id: 'plant',
+      label: 'Catmon Plant',
+      items: [
+        {
+          id: 'plant-monitor',
+          label: 'Plant Monitoring',
+          icon: 'bi-diagram-3',
+          href: 'plant-monitor.html',
+          roles: ['warehouse', 'production', 'procurement', 'finance', 'management', 'dev']
+        }
+      ]
+    },
+    {
       id: 'inventory',
       label: 'Inventory',
       items: [
@@ -410,6 +424,7 @@
     'ai-agency': 'Operations Floor',
     'sof-tracker': 'SOF Tracker',
     'project-costing': 'Project Costing',
+    'plant-monitor': 'Catmon Plant Monitoring',
     'mrif-monitoring': 'MRIF Monitoring',
     'mrr-monitoring': 'MRR Monitoring',
     'mrs-monitoring': 'MRS Monitoring',

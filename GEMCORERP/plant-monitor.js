@@ -825,9 +825,14 @@ function pmImportFile(input) {
           names.forEach(function (n) { if (!pick && /2026\s*production\s*dashboard\s*v2/i.test(n)) pick = n; });
           names.forEach(function (n) { if (!pick && /production\s*dashboard/i.test(n) && !/copy|2025|v1/i.test(n)) pick = n; });
           if (!pick && names.length === 1) pick = names[0];
-          if (!pick) pick = names[0];
         }
         PM.imp = { name: f.name, buf: buf, csv: isCsv, names: names, sheet: pick };
+        if (!pick) {   // walang tab na "2026 PRODUCTION DASHBOARD V2" — huwag manghula; ipakita ang mga tab at hayaang pumili
+          pmImpMsg('<div class="text-danger small mb-2"><i class="bi bi-x-circle me-1"></i>The tab <b>2026 PRODUCTION DASHBOARD V2</b> was not found in <b>' + pmEsc(f.name) + '</b>. This may not be the CATMON PLANT MONITORING workbook. Tabs in this file: ' + pmEsc(names.join(', ')) + '.</div>' +
+            '<div class="small">If the data is under another tab name, pick it here: <select class="form-select form-select-sm d-inline-block w-auto" onchange="if(this.value)pmImpPickSheet(this)"><option value="">\u2014 choose a tab \u2014</option>' +
+            names.map(function (n) { return '<option>' + pmEsc(n) + '</option>'; }).join('') + '</select></div>');
+          return;
+        }
         pmParseSheet(pick);
       } catch (err) { pmImpMsg('<div class="text-danger small"><i class="bi bi-x-circle me-1"></i>' + pmEsc(err.message || err) + '</div>'); }
     }, 40);
