@@ -175,6 +175,12 @@ function umRender() {
     roles.forEach(function(r) {
       if (r === 'warehouse') rolesBadges += '<span class="role-badge role-warehouse">WH</span>';
       else if (r === 'production') rolesBadges += '<span class="role-badge role-production">PR</span>';
+      else if (r === 'engineering') rolesBadges += '<span class="role-badge role-production" style="background:#cffafe;color:#155e75;">EN</span>';
+      else if (r === 'logistics') rolesBadges += '<span class="role-badge role-production" style="background:#fef3c7;color:#92400e;">LG</span>';
+      else if (r === 'qc') rolesBadges += '<span class="role-badge role-production" style="background:#dcfce7;color:#166534;">QC</span>';
+      else if (r === 'qcas') rolesBadges += '<span class="role-badge role-production" style="background:#d1fae5;color:#065f46;">QA</span>';
+      else if (r === 'hr') rolesBadges += '<span class="role-badge role-production" style="background:#fce7f3;color:#9d174d;">HR</span>';
+      else if (r === 'gpiivm') rolesBadges += '<span class="role-badge role-production" style="background:#e0e7ff;color:#3730a3;">GP</span>';
       else if (r === 'procurement') rolesBadges += '<span class="role-badge role-production" style="background:#dbeafe;color:#1e40af;">PC</span>';
       else if (r === 'finance') rolesBadges += '<span class="role-badge role-production" style="background:#ede9fe;color:#5b21b6;">FN</span>';
       else if (r === 'management') rolesBadges += '<span class="role-badge role-production" style="background:#fee2e2;color:#991b1b;">MG</span>';
@@ -264,6 +270,12 @@ function umOpenAddModal() {
   document.getElementById('umRoleWarehouse').checked = true;
   document.getElementById('umRoleProduction').checked = false;
   document.getElementById('umRoleProcurement').checked = false;
+  document.getElementById('umRoleEngineering').checked = false;
+  document.getElementById('umRoleLogistics').checked = false;
+  document.getElementById('umRoleQC').checked = false;
+  document.getElementById('umRoleQCAS').checked = false;
+  document.getElementById('umRoleHR').checked = false;
+  document.getElementById('umRoleGpiivm').checked = false;
   document.getElementById('umRoleFinance').checked = false;
   document.getElementById('umRoleManagement').checked = false;
   document.getElementById('umRoleDev').checked = false;
@@ -305,6 +317,12 @@ async function umOpenEditModal(username) {
   document.getElementById('umRoleWarehouse').checked = roles.indexOf('warehouse') !== -1;
   document.getElementById('umRoleProduction').checked = roles.indexOf('production') !== -1;
   document.getElementById('umRoleProcurement').checked = roles.indexOf('procurement') !== -1;
+  document.getElementById('umRoleEngineering').checked = roles.indexOf('engineering') !== -1;
+  document.getElementById('umRoleLogistics').checked = roles.indexOf('logistics') !== -1;
+  document.getElementById('umRoleQC').checked = roles.indexOf('qc') !== -1;
+  document.getElementById('umRoleQCAS').checked = roles.indexOf('qcas') !== -1;
+  document.getElementById('umRoleHR').checked = roles.indexOf('hr') !== -1;
+  document.getElementById('umRoleGpiivm').checked = roles.indexOf('gpiivm') !== -1;
   document.getElementById('umRoleFinance').checked = roles.indexOf('finance') !== -1;
   document.getElementById('umRoleManagement').checked = roles.indexOf('management') !== -1;
   document.getElementById('umRoleDev').checked = roles.indexOf('dev') !== -1;
@@ -438,6 +456,12 @@ async function umSaveUser() {
   var roleWarehouse = document.getElementById('umRoleWarehouse').checked;
   var roleProduction = document.getElementById('umRoleProduction').checked;
   var roleProcurement = document.getElementById('umRoleProcurement').checked;
+  var role_engineering = document.getElementById('umRoleEngineering').checked;
+  var role_logistics = document.getElementById('umRoleLogistics').checked;
+  var role_qc = document.getElementById('umRoleQC').checked;
+  var role_qcas = document.getElementById('umRoleQCAS').checked;
+  var role_hr = document.getElementById('umRoleHR').checked;
+  var role_gpiivm = document.getElementById('umRoleGpiivm').checked;
   var roleFinance = document.getElementById('umRoleFinance').checked;
   var roleManagement = document.getElementById('umRoleManagement').checked;
   var roleDev = document.getElementById('umRoleDev').checked;
@@ -448,7 +472,7 @@ async function umSaveUser() {
   if (!username) { erpShowToast('Username is required', 'warning'); return; }
   if (mode === 'add' && !password) { erpShowToast('Password is required for new user', 'warning'); return; }
   if (!fullname) { erpShowToast('Full name is required', 'warning'); return; }
-  if (!roleWarehouse && !roleProduction && !roleProcurement && !roleFinance && !roleManagement && !roleDev) {
+  if (!roleWarehouse && !roleProduction && !roleProcurement && !role_engineering && !role_logistics && !role_qc && !role_qcas && !role_hr && !role_gpiivm && !roleFinance && !roleManagement && !roleDev) {
     erpShowToast('Select at least one role', 'warning'); return;
   }
   if (mode === 'edit' && !reason) {
@@ -459,6 +483,12 @@ async function umSaveUser() {
   if (roleWarehouse) roles.push('warehouse');
   if (roleProduction) roles.push('production');
   if (roleProcurement) roles.push('procurement');
+  if (role_engineering) roles.push('engineering');
+  if (role_logistics) roles.push('logistics');
+  if (role_qc) roles.push('qc');
+  if (role_qcas) roles.push('qcas');
+  if (role_hr) roles.push('hr');
+  if (role_gpiivm) roles.push('gpiivm');
   if (roleFinance) roles.push('finance');
   if (roleManagement) roles.push('management');
   if (roleDev) roles.push('dev');

@@ -17,7 +17,7 @@
           label: 'Messages',
           icon: 'bi-chat-dots',
           href: 'chat.html',
-          roles: ['warehouse', 'production', 'procurement', 'finance', 'management', 'dev'],
+          roles: ['warehouse', 'production', 'engineering', 'logistics', 'qc', 'qcas', 'hr', 'gpiivm', 'procurement', 'finance', 'management', 'dev'],
           badgeId: 'chatBadgeSidebar'
         }
       ]
@@ -84,7 +84,7 @@
           label: 'Plant Monitoring',
           icon: 'bi-diagram-3',
           href: 'plant-monitor.html',
-          roles: ['warehouse', 'production', 'procurement', 'finance', 'management', 'dev']
+          roles: ['warehouse', 'production', 'engineering', 'logistics', 'qc', 'qcas', 'procurement', 'finance', 'management', 'dev']
         }
       ]
     },
@@ -97,7 +97,7 @@
           label: 'Item Catalog',
           icon: 'bi-journal-text',
           href: 'item-catalog.html',
-          roles: ['procurement', 'production', 'finance', 'management', 'dev']
+          roles: ['procurement', 'production', 'engineering', 'logistics', 'qc', 'qcas', 'gpiivm', 'finance', 'management', 'dev']
         },
         {
           id: 'inventory-count',
@@ -175,7 +175,7 @@
           label: 'SOF Tracker',
           icon: 'bi-file-earmark-ruled',
           href: 'sof-tracker.html',
-          roles: ['warehouse', 'procurement', 'management', 'dev']
+          roles: ['warehouse', 'management', 'dev']
         },
         {
           id: 'project-costing',
@@ -237,7 +237,7 @@
           label: 'Imported Items',
           icon: 'bi-airplane',
           href: 'imported-monitor.html',
-          roles: ['warehouse', 'procurement', 'management', 'dev']
+          roles: ['warehouse', 'procurement', 'engineering', 'management', 'dev']
         },
         {
           id: 'monthly-movement',
@@ -265,7 +265,7 @@
           label: 'CAPEX & Accountability',
           icon: 'bi-clipboard2-check',
           href: 'capex.html',
-          roles: ['warehouse', 'finance', 'procurement', 'production', 'management', 'dev']
+          roles: ['warehouse', 'finance', 'procurement', 'production', 'engineering', 'logistics', 'qc', 'qcas', 'hr', 'management', 'dev']
         },
         {
           id: 'ar-form',
@@ -306,7 +306,7 @@
           label: 'My Requests',
           icon: 'bi-list-check',
           href: 'my-requests.html',
-          roles: ['production']
+          roles: ['production', 'engineering', 'logistics', 'qc', 'qcas']
         },
         {
           id: 'sof-tracker',
@@ -320,13 +320,13 @@
           label: 'Project Costing',
           icon: 'bi-cash-coin',
           href: 'project-costing.html',
-          roles: ['production']
+          roles: ['production', 'engineering']
         },
         {
           id: 'new-mrif-group',
           label: 'New MRIF — Request',
           icon: 'bi-box-arrow-up-right',
-          roles: ['production'],
+          roles: ['production', 'engineering', 'logistics', 'qc', 'qcas'],
           type: 'submenu',
           items: [
             {
@@ -334,14 +334,14 @@
               label: 'With JO',
               icon: 'bi-hash',
               href: 'new-mrif.html',
-              roles: ['production']
+              roles: ['production', 'engineering', 'logistics', 'qc', 'qcas']
             },
             {
               id: 'new-mrif-manual',
               label: 'Manual (No JO)',
               icon: 'bi-pencil-square',
               href: 'new-mrif-manual.html',
-              roles: ['production']
+              roles: ['production', 'engineering', 'logistics', 'qc', 'qcas']
             }
           ]
         },
@@ -349,7 +349,7 @@
           id: 'new-mrs-group',
           label: 'New MRS — Return',
           icon: 'bi-arrow-counterclockwise',
-          roles: ['production'],
+          roles: ['production', 'qc', 'qcas'],
           type: 'submenu',
           items: [
             {
@@ -357,14 +357,14 @@
               label: 'With JO',
               icon: 'bi-hash',
               href: 'new-mrs.html',
-              roles: ['production']
+              roles: ['production', 'qc', 'qcas']
             },
             {
               id: 'new-mrs-manual',
               label: 'Manual (No JO)',
               icon: 'bi-pencil-square',
               href: 'new-mrs-manual.html',
-              roles: ['production']
+              roles: ['production', 'qc', 'qcas']
             }
           ]
         }
@@ -379,7 +379,7 @@
           label: 'Crate Blast',
           icon: 'bi-controller',
           href: 'block-blast.html',
-          roles: ['warehouse', 'production', 'procurement', 'finance', 'management', 'dev']
+          roles: ['warehouse', 'production', 'engineering', 'logistics', 'qc', 'qcas', 'hr', 'gpiivm', 'procurement', 'finance', 'management', 'dev']
         }
       ]
     },
@@ -392,14 +392,14 @@
           label: 'Tickets',
           icon: 'bi-life-preserver',
           href: 'tickets.html',
-          roles: ['warehouse', 'production', 'procurement', 'finance', 'management', 'dev']
+          roles: ['warehouse', 'production', 'engineering', 'logistics', 'qc', 'qcas', 'hr', 'gpiivm', 'procurement', 'finance', 'management', 'dev']
         },
         {
           id: 'about',
           label: 'About GEMCOR ERP',
           icon: 'bi-info-circle',
           href: 'about.html',
-          roles: ['warehouse', 'production', 'procurement', 'finance', 'management', 'dev']
+          roles: ['warehouse', 'production', 'engineering', 'logistics', 'qc', 'qcas', 'hr', 'gpiivm', 'procurement', 'finance', 'management', 'dev']
         }
       ]
     }
@@ -576,7 +576,7 @@
       if (group.label) {
         var label = document.createElement('div');
         label.className = 'erp-sidebar-group-label';
-        label.textContent = group.label;
+        label.textContent = (group.id === 'production' && userRole !== 'production') ? 'Requests' : group.label;
         nav.appendChild(label);
       }
 
@@ -909,7 +909,7 @@
             '<div class="erp-user-avatar">' + _avatarInner(userInfo) + '</div>' +
             '<div class="erp-user-info">' +
               '<div class="erp-user-name">' + _escapeHtml(userInfo.fullname || 'User') + '</div>' +
-              '<div class="erp-user-role">' + (userInfo.role === 'management' ? '<i class="bi bi-gem erp-exec-gem"></i> Executive' : _escapeHtml(userInfo.role || 'user')) + '</div>' +
+              '<div class="erp-user-role">' + (userInfo.role === 'management' ? '<i class="bi bi-gem erp-exec-gem"></i> Executive' : _escapeHtml(typeof erpRoleLabel === 'function' ? erpRoleLabel(userInfo.role) : (userInfo.role || 'user'))) + '</div>' +
             '</div>' +
             '<i class="bi bi-chevron-down erp-user-caret"></i>' +
           '</button>' +

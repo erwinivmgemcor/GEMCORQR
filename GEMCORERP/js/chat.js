@@ -185,6 +185,7 @@ function _roleChip(user) {
   if (w && p) return '<span class="chat-chip both">BOTH</span>';
   if (w) return '<span class="chat-chip wh">WH</span>';
   if (p) return '<span class="chat-chip pr">PR</span>';
+  if (roles.length && typeof erpRoleLabel === 'function') return '<span class="chat-chip">' + erpEsc(erpRoleLabel(roles[0])) + '</span>';
   return '';
 }
 

@@ -27,7 +27,7 @@ function cxNorm(s) { return String(s || '').trim().replace(/\s+/g, ' '); }
 function cxUser() { return localStorage.getItem('ivm_userFullname') || localStorage.getItem('ivm_username') || ''; }
 function cxCanEdit() { return CX_EDIT_ROLES.indexOf(CX.role) !== -1; }   // warehouse: full control (accountability, delete, tracking)
 function cxIsProc() { return CX.role === 'procurement'; }
-function cxIsReqRole() { return CX.role === 'production'; }
+function cxIsReqRole() { return erpIsCapexFiler(CX.role); }   // production, engineering, logistics, qc, qcas, hr, gpiivm: file own request, see own only
 function cxIsAdmin() { try { return localStorage.getItem('ivm_isAdmin') === 'true'; } catch (e) { return false; } }
 function cxStageDef(k) { return CX_STAGES.filter(function (x) { return x.k === k; })[0]; }
 function cxList(v) { return String(v || '').split(/[,;]+/).map(function (x) { return cxNorm(x).toLowerCase(); }).filter(Boolean); }

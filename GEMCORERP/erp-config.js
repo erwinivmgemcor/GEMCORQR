@@ -35,7 +35,7 @@ if (ERP_USE_LEGACY_KEY) {
   });
 }
 
-const ERP_APP_VERSION = '1.3.9';
+const ERP_APP_VERSION = '1.4.0';
 const ERP_CACHE_TTL = {
   STOCK_SUMMARY:  60 * 1000,       // 1 min
   ALL_ITEMS:      5 * 60 * 1000,   // 5 min
@@ -472,3 +472,17 @@ function erpInventoryRatioBadge(onHand, aveMonthly) {
 }
 
 console.log('✅ erp-config.js loaded — v' + ERP_APP_VERSION);
+
+
+// ============================================================
+// ROLES — shared helpers (used by notifications, capex, chat, project-costing, plant-monitor)
+// Requester roles = mga departamentong nagpa-file ng sariling MRIF / MRS (hindi warehouse).
+// Ang mga role na ito ay "Production-style": nakikita lang nila ang sarili nilang requests.
+// ============================================================
+var ERP_REQUESTER_ROLES = ['production', 'engineering', 'logistics', 'qc', 'qcas'];
+// Lahat ng role na hindi "buong-system" role. Ginagamit sa CAPEX: sila ang nagfa-file ng sariling CAPEX request.
+var ERP_CAPEX_FILER_ROLES = ['production', 'engineering', 'logistics', 'qc', 'qcas', 'hr', 'gpiivm'];
+function erpIsRequester(role) { return ERP_REQUESTER_ROLES.indexOf(String(role || '').toLowerCase()) !== -1; }
+function erpIsCapexFiler(role) { return ERP_CAPEX_FILER_ROLES.indexOf(String(role || '').toLowerCase()) !== -1; }
+var ERP_ROLE_LABELS = { warehouse: 'Warehouse', production: 'Production', engineering: 'Engineering', logistics: 'Logistics', qc: 'QC', qcas: 'QCAS', hr: 'HR', gpiivm: 'GPI-IVM', procurement: 'Procurement', finance: 'Finance', management: 'Management', dev: 'Dev (IT)' };
+function erpRoleLabel(role) { var r = String(role || '').toLowerCase(); return ERP_ROLE_LABELS[r] || (role || 'user'); }

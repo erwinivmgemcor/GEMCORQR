@@ -33,10 +33,28 @@
     'tickets.html'       // Tickets: report a bug / request a function, sees only own tickets (see tickets.js)
   ];
   
+  // ── Department roles (per plant access matrix) ───────────────────────────────
+  // Lahat ay may Messaging + (Help: About / Tickets / Break Room). Ang iba ay depende sa departamento.
+  var COMMON_PAGES = ['chat.html', 'about.html', 'block-blast.html', 'tickets.html'];
+  var DEPT_PAGES = {
+    engineering: ['my-requests.html', 'new-mrif.html', 'new-mrif-manual.html', 'item-catalog.html', 'project-costing.html', 'imported-monitor.html', 'capex.html', 'plant-monitor.html'],
+    logistics:   ['my-requests.html', 'new-mrif.html', 'new-mrif-manual.html', 'item-catalog.html', 'capex.html', 'plant-monitor.html'],
+    qc:          ['my-requests.html', 'new-mrif.html', 'new-mrif-manual.html', 'new-mrs.html', 'new-mrs-manual.html', 'item-catalog.html', 'capex.html', 'plant-monitor.html'],
+    qcas:        ['my-requests.html', 'new-mrif.html', 'new-mrif-manual.html', 'new-mrs.html', 'new-mrs-manual.html', 'item-catalog.html', 'capex.html', 'plant-monitor.html'],
+    hr:          ['capex.html'],
+    gpiivm:      ['item-catalog.html']
+  };
+  // Mga page na VIEW-ONLY para sa isang department role (hindi sila puwedeng magsulat dito)
+  var DEPT_READONLY_PAGES = {
+    production:  ['sof-tracker.html'],
+    engineering: ['project-costing.html', 'imported-monitor.html']
+  };
+  var DEPT_HOME = { engineering: 'my-requests.html', logistics: 'my-requests.html', qc: 'my-requests.html', qcas: 'my-requests.html', hr: 'capex.html', gpiivm: 'item-catalog.html' };
+
   // Procurement / Finance: read-only, specific pages only
   var VIEWER_PAGES = {
-    procurement: ['mrr-monitoring.html', 'prf-monitor.html', 'capex.html', 'replenishment.html', 'sof-tracker.html', 'plant-monitor.html', 'item-catalog.html', 'chat.html', 'about.html', 'block-blast.html', 'tickets.html'],
-    finance: ['management-dashboard.html', 'mrif-monitoring.html', 'project-costing.html', 'plant-monitor.html', 'scrap-monitor.html', 'capex.html', 'item-catalog.html', 'chat.html', 'about.html', 'block-blast.html', 'tickets.html']
+    procurement: ['mrr-monitoring.html', 'prf-monitor.html', 'capex.html', 'replenishment.html', 'imported-monitor.html', 'plant-monitor.html', 'item-catalog.html', 'chat.html', 'about.html', 'block-blast.html', 'tickets.html'],
+    finance: ['management-dashboard.html', 'mrif-monitoring.html', 'project-costing.html', 'plant-monitor.html', 'scrap-monitor.html', 'fixed-assets.html', 'capex.html', 'item-catalog.html', 'chat.html', 'about.html', 'block-blast.html', 'tickets.html']
   };
   var VIEWER_HOME = { procurement: 'mrr-monitoring.html', finance: 'mrif-monitoring.html' };
 
@@ -76,9 +94,11 @@
           var scrapAr = _getCurrentPage() === 'scrap-monitor.html' && m === 'PATCH' && /\/rest\/v1\/erp_scrap_sales\?id=eq\.\d+/.test(url);
           // CAPEX: an approver's decision is a PATCH on the request + a POST to the approval log (the database enforces the order Dept Manager -> Asset Manager -> Top Management). No create / delete.
           var capexPatch = _getCurrentPage() === 'capex.html' && ((m === 'PATCH' && /\/rest\/v1\/erp_capex_(requests|lines|settings)\?/.test(url)) || (m === 'POST' && /\/rest\/v1\/erp_capex_approvals(\?|$)/.test(url)));
+          // ASSET MANAGEMENT: Finance may update asset details (PATCH on erp_items) — no create / delete
+          var faPatch = _getCurrentPage() === 'fixed-assets.html' && m === 'PATCH' && /\/rest\/v1\/erp_items\?/.test(url);
           // TICKETS: any role may file a ticket and comment (POST only). Status changes (PATCH) are Dev-only and Dev is never read-only on tickets.html.
           var ticketPost = m === 'POST' && /\/rest\/v1\/erp_ticket(s|_comments)(\?|$)/.test(url);
-          if (m !== 'GET' && m !== 'HEAD' && m !== 'OPTIONS' && url.indexOf('/rest/v1/') !== -1 && !SAFE.test(url) && !scrapAr && !capexPatch && !ticketPost) {
+          if (m !== 'GET' && m !== 'HEAD' && m !== 'OPTIONS' && url.indexOf('/rest/v1/') !== -1 && !SAFE.test(url) && !scrapAr && !capexPatch && !faPatch && !ticketPost) {
             console.warn('[ERP Guard] Read-only role blocked ' + m + ' ' + url);
             _viewOnlyToast(role);
             return Promise.resolve(new Response(JSON.stringify({ error: 'Read-only access' }), { status: 403, headers: { 'Content-Type': 'application/json' } }));
@@ -90,7 +110,7 @@
       document.addEventListener('DOMContentLoaded', function() {
         var b = document.createElement('div');
         b.className = 'erp-readonly-badge';
-        b.textContent = _getCurrentPage() === 'tickets.html' ? role.toUpperCase() + ' · can report & reply only' : (role === 'management' || role === 'dev') ? 'VIEW ONLY · ' + role.toUpperCase() : _getCurrentPage() === 'scrap-monitor.html' ? role.toUpperCase() + ' · AR No. entry only' : (_getCurrentPage() === 'capex.html' ? role.toUpperCase() + ' · PRF / PO entry & approval only' : (_getCurrentPage() === 'tickets.html' ? role.toUpperCase() + ' · can report & reply only' : 'READ-ONLY · ' + role.toUpperCase()));
+        b.textContent = _getCurrentPage() === 'tickets.html' ? role.toUpperCase() + ' · can report & reply only' : (role === 'management' || role === 'dev') ? 'VIEW ONLY · ' + role.toUpperCase() : _getCurrentPage() === 'scrap-monitor.html' ? role.toUpperCase() + ' · AR No. entry only' : (_getCurrentPage() === 'fixed-assets.html' ? role.toUpperCase() + ' · asset details update only' : _getCurrentPage() === 'capex.html' ? role.toUpperCase() + ' · PRF / PO entry & approval only' : (_getCurrentPage() === 'tickets.html' ? role.toUpperCase() + ' · can report & reply only' : 'READ-ONLY · ' + role.toUpperCase()));
         document.body.appendChild(b);
       });
     } catch (e) {}
@@ -104,7 +124,7 @@
 
   // Technical pages: Dev (IT) only. Dev sees every business page VIEW-ONLY; Management has full access (see MANAGEMENT_READ_ONLY).
   var TECH_PAGES = ['admin-users.html', 'admin-supabase.html', 'system-health.html'];
-  var ROLE_HOME_G = { procurement: 'mrr-monitoring.html', finance: 'mrif-monitoring.html', production: 'my-requests.html', management: 'management-dashboard.html', dev: 'admin-users.html', warehouse: 'management-dashboard.html' };
+  var ROLE_HOME_G = { procurement: 'mrr-monitoring.html', finance: 'mrif-monitoring.html', production: 'my-requests.html', engineering: 'my-requests.html', logistics: 'my-requests.html', qc: 'my-requests.html', qcas: 'my-requests.html', hr: 'capex.html', gpiivm: 'item-catalog.html', management: 'management-dashboard.html', dev: 'admin-users.html', warehouse: 'management-dashboard.html' };
   function _viewOnlyToast(role) {
     try {
       var t = document.getElementById('erpViewOnlyToast');
@@ -206,13 +226,25 @@
   if (role === 'production') {
     if (PRODUCTION_ALLOWED.indexOf(currentPage) !== -1) {
       // SOF Tracker is view-only for production: hides Manual Allocate / Release and blocks writes on this page
-      if (currentPage === 'sof-tracker.html') _applyReadOnly('production');   // plant-monitor: Production ang nag-a-update ng sarili nilang department
+      if (DEPT_READONLY_PAGES.production.indexOf(currentPage) !== -1) _applyReadOnly('production');   // plant-monitor: Production ang nag-a-update ng sarili nilang department
       console.log('[ERP Guard] ✓ Production access: ' + currentPage);
       return;
     }
     // Redirect production to their home page
     console.warn('[ERP Guard] Production not allowed on ' + currentPage + ' — redirecting to My Requests');
     window.location.replace('my-requests.html');
+    return;
+  }
+
+  // Engineering / Logistics / QC / QCAS / HR / GPI-IVM: whitelisted pages only (Production-style)
+  if (DEPT_PAGES[role]) {
+    if (DEPT_PAGES[role].concat(COMMON_PAGES).indexOf(currentPage) !== -1) {
+      if ((DEPT_READONLY_PAGES[role] || []).indexOf(currentPage) !== -1) _applyReadOnly(role);
+      console.log('[ERP Guard] ✓ ' + role + ' access: ' + currentPage);
+      return;
+    }
+    console.warn('[ERP Guard] ' + role + ' not allowed on ' + currentPage + ' — redirecting home');
+    window.location.replace(DEPT_HOME[role]);
     return;
   }
 

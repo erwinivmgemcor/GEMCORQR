@@ -55,7 +55,7 @@ document.addEventListener('DOMContentLoaded', function () {
   var role = '';
   try { role = localStorage.getItem('ivm_userRole') || ''; } catch (e) {}
   var back = document.getElementById('pcBackLink');
-  if (back && role === 'production') back.setAttribute('href', 'my-requests.html');
+  if (back && erpIsRequester(role)) back.setAttribute('href', 'my-requests.html');
   pcHealth();
   pcLoad();
   _pc.timer = setInterval(function () { if (!document.hidden) pcLoad(true); }, 180000);

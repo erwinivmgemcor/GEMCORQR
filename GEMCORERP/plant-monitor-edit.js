@@ -10,7 +10,7 @@
 // =====================================================================
 var PM_EDIT_ROLES = {
   production: ['production', 'management'],   // Program, Machineries, Fabrication, Busbarring, Powder Coating, Final Assy, Wiring, QC, Completion
-  logistics:  ['warehouse', 'management'],    // Logistics / Delivery
+  logistics:  ['warehouse', 'logistics', 'management'],    // Logistics / Delivery
   planning:   ['management']                  // Committed date, requested delivery, hold, cancel
 };
 
@@ -45,7 +45,16 @@ var PM_SECTION_ORDER = ['prog', 'mach', 'fab', 'bus', 'pc', 'fa', 'wir', 'qc', '
 
 function pmRole() { try { return localStorage.getItem('ivm_userRole') || ''; } catch (e) { return ''; } }
 function pmUserName() { try { return localStorage.getItem('ivm_userFullname') || localStorage.getItem('ivm_username') || ''; } catch (e) { return ''; } }
-function pmCanEdit(secId) { var s = PM_SECTIONS[secId]; return !!s && PM_EDIT_ROLES[s.grp].indexOf(pmRole()) !== -1; }
+// Karagdagang role na may sariling section (per plant access matrix). Production ay nakakapag-update pa rin ng lahat ng production sections.
+var PM_EDIT_EXTRA = {
+  prog: ['engineering'],          // Program = Engineering
+  qc:   ['qc', 'qcas']            // Quality Control = QC / QCAS
+};
+function pmCanEdit(secId) {
+  var s = PM_SECTIONS[secId]; if (!s) return false;
+  var r = pmRole();
+  return PM_EDIT_ROLES[s.grp].indexOf(r) !== -1 || (PM_EDIT_EXTRA[secId] || []).indexOf(r) !== -1;
+}
 function pmEditableSections() { return PM_SECTION_ORDER.filter(pmCanEdit); }
 function pmCanEditAny() { return pmEditableSections().length > 0; }
 function pmCanCancel() { return PM_EDIT_ROLES.planning.indexOf(pmRole()) !== -1; }

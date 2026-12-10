@@ -322,7 +322,7 @@
   // ── start ────────────────────────────────────────────────
   function start() {
     var role = ls('ivm_userRole') || '';
-    if (role === 'production') {
+    if (erpIsRequester(role)) {
       try { setFlags(JSON.parse(ls('ivm_stk_flags') || '[]')); } catch (e) {}
       renderProdBanner();
       loadFlags();

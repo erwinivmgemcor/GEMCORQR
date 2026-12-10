@@ -137,13 +137,13 @@ body { overflow: hidden; }
 /* ═══ Role Selection ═══ */
 .role-selection {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 10px;
   margin-bottom: 20px;
 }
 
 .role-card {
-  padding: 20px 16px;
+  padding: 14px 8px;
   border: 2px solid #e2e8f0;
   border-radius: 14px;
   text-align: center;
@@ -166,14 +166,14 @@ body { overflow: hidden; }
 }
 
 .role-card i {
-  font-size: 1.8rem;
+  font-size: 1.5rem;
   color: var(--gem-navy);
   display: block;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 
 .role-card .role-name {
-  font-size: 0.88rem;
+  font-size: 0.82rem;
   font-weight: 700;
   color: #0f172a;
   margin-bottom: 2px;
@@ -341,9 +341,10 @@ body { overflow: hidden; }
 /* ═══ Mobile ═══ */
 @media (max-width: 480px) {
   .login-body { padding: 20px; }
-  .role-card { padding: 16px 12px; }
-  .role-card i { font-size: 1.5rem; }
-  .role-card .role-name { font-size: 0.8rem; }
+  .role-selection { grid-template-columns: 1fr 1fr; }
+  .role-card { padding: 12px 8px; }
+  .role-card i { font-size: 1.35rem; }
+  .role-card .role-name { font-size: 0.78rem; }
 }
 </style>
 </head>
@@ -385,15 +386,45 @@ body { overflow: hidden; }
             <div class="role-name">Production</div>
             <div class="role-desc">Create requests</div>
           </div>
+          <div class="role-card" data-role="engineering" onclick="selectRole('engineering')">
+            <i class="bi bi-rulers"></i>
+            <div class="role-name">Engineering</div>
+            <div class="role-desc">Program &amp; requests</div>
+          </div>
+          <div class="role-card" data-role="logistics" onclick="selectRole('logistics')">
+            <i class="bi bi-truck"></i>
+            <div class="role-name">Logistics</div>
+            <div class="role-desc">Delivery &amp; requests</div>
+          </div>
+          <div class="role-card" data-role="qc" onclick="selectRole('qc')">
+            <i class="bi bi-clipboard-check"></i>
+            <div class="role-name">QC</div>
+            <div class="role-desc">Inspection</div>
+          </div>
+          <div class="role-card" data-role="qcas" onclick="selectRole('qcas')">
+            <i class="bi bi-patch-check"></i>
+            <div class="role-name">QCAS</div>
+            <div class="role-desc">Quality assurance</div>
+          </div>
+          <div class="role-card" data-role="hr" onclick="selectRole('hr')">
+            <i class="bi bi-people"></i>
+            <div class="role-name">HR</div>
+            <div class="role-desc">CAPEX &amp; messages</div>
+          </div>
+          <div class="role-card" data-role="gpiivm" onclick="selectRole('gpiivm')">
+            <i class="bi bi-box-seam"></i>
+            <div class="role-name">GPI-IVM</div>
+            <div class="role-desc">Item catalog</div>
+          </div>
           <div class="role-card" data-role="procurement" onclick="selectRole('procurement')">
             <i class="bi bi-cart-check"></i>
             <div class="role-name">Procurement</div>
-            <div class="role-desc">View only</div>
+            <div class="role-desc">Monitoring</div>
           </div>
           <div class="role-card" data-role="finance" onclick="selectRole('finance')">
             <i class="bi bi-cash-stack"></i>
             <div class="role-name">Finance</div>
-            <div class="role-desc">View only</div>
+            <div class="role-desc">Monitoring &amp; assets</div>
           </div>
           <div class="role-card" data-role="management" onclick="selectRole('management')">
             <i class="bi bi-bar-chart-line"></i>

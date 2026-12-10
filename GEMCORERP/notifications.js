@@ -47,7 +47,7 @@ function initNotifications() {
   _notifState.dm = nsLoad('dm');
 
   // Warehouse: stock & conflict announcements (banner + alerts)
-  if ((_notifState.userRole === 'warehouse' || _notifState.userRole === 'production') && !window.erpStockAlerts) {
+  if ((_notifState.userRole === 'warehouse' || erpIsRequester(_notifState.userRole)) && !window.erpStockAlerts) {
     var sa = document.createElement('script');
     sa.src = 'stock-alerts.js';
     document.head.appendChild(sa);
@@ -84,7 +84,7 @@ async function fetchNotifications() {
 
     if (_notifState.userRole === 'warehouse') {
       notifications = await fetchWarehouseNotifications();
-    } else if (_notifState.userRole === 'production') {
+    } else if (erpIsRequester(_notifState.userRole)) {
       notifications = await fetchProductionNotifications();
     }
 
@@ -610,7 +610,7 @@ function renderDropdown() {
 
 function getNotifViewAllLink(tab) {
   if (_notifState.userRole === 'warehouse') return tab === 'announce' ? 'stock-monitor.html' : 'all-requests.html';
-  if (_notifState.userRole === 'production') return 'my-requests.html';
+  if (erpIsRequester(_notifState.userRole)) return 'my-requests.html';
   return '#';
 }
 
@@ -1020,7 +1020,7 @@ function ncRender() {
   var go = ncEl('erpNcGo');
   go.setAttribute('href', getNotifViewAllLink(nc.tab));
   go.textContent = '';
-  go.innerHTML = (nc.tab === 'announce' ? 'Open Stock Monitor' : (_notifState.userRole === 'production' ? 'Open My Requests' : 'Open All Requests')) + ' <i class="bi bi-arrow-right"></i>';
+  go.innerHTML = (nc.tab === 'announce' ? 'Open Stock Monitor' : (erpIsRequester(_notifState.userRole) ? 'Open My Requests' : 'Open All Requests')) + ' <i class="bi bi-arrow-right"></i>';
 }
 
 // ═══════════════════════════════════════════════════════════

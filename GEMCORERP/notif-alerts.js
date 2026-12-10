@@ -346,7 +346,7 @@
     if (e) e.stopPropagation();
     unlock();
     var r = role();
-    var sample = r === 'production'
+    var sample = erpIsRequester(r)
       ? { id: 'test', type: 'completed', icon: 'bi-check-circle-fill', iconColor: '#10b981', title: 'Request Served!', subtitle: 'MRIF-TEST-0001', meta: 'Sample notification', link: '#', docNo: '' }
       : { id: 'test', type: 'new_request', icon: 'bi-file-earmark-plus', iconColor: '#f59e0b', title: 'New MRIF', subtitle: 'MRIF-TEST-0001', meta: 'Sample notification', link: '#', docNo: '' };
     showToast(sample);
