@@ -290,6 +290,7 @@ async function prfMonitorLoad() {
         it._prfRequestor = prf.requestor || '';
         it._basePrfNo = prf.base_prf_no || prf.prf_no || '';
         it._versionNumber = parseInt(prf.version_number, 10) || 1;
+        it._eprf = !!prf.is_emergency;
         it._prfIsDraft = _prfIsDraft(prf);   // DRAFT PRF -> items are hidden from By Item / KPIs until Finalized
       });
 
@@ -439,7 +440,8 @@ function prfMonitorRenderPrfTab() {
     : _prfMonitor.allPrfs;
 
   _prfMonitor.filteredPrfs = basePrfs.filter(function(p) {
-    if (statusFilter && String(p._status || '').toUpperCase() !== statusFilter) return false;
+    if (statusFilter === 'EPRF') { if (!p.is_emergency) return false; }
+    else if (statusFilter && String(p._status || '').toUpperCase() !== statusFilter) return false;
 
     if (search) {
       var prfNo = String(p.prf_no || '').toLowerCase();
@@ -450,6 +452,13 @@ function prfMonitorRenderPrfTab() {
     return true;
   });
 
+  // E-PRF na hindi pa tapos (Unserved / Staggered) — laging nasa itaas; ang natitira ay nasa dating ayos
+  (function() {
+    var open = function(p) { var s = String(p._status || 'UNSERVED').toUpperCase(); return p.is_emergency && (s === 'UNSERVED' || s === 'STAGGERED') ? 0 : 1; };
+    var arr = _prfMonitor.filteredPrfs.map(function(p, i) { return { p: p, i: i }; });
+    arr.sort(function(a, b) { return (open(a.p) - open(b.p)) || (a.i - b.i); });
+    _prfMonitor.filteredPrfs = arr.map(function(x) { return x.p; });
+  })();
   var total = _prfMonitor.filteredPrfs.length;
   var start = (_prfMonitor.currentPrfPage - 1) * _prfMonitor.prfPageSize;
   var end = Math.min(start + _prfMonitor.prfPageSize, total);
@@ -502,8 +511,10 @@ function prfMonitorRenderPrfTab() {
 var batchNum = parseInt(p.batch_number, 10) || 1;
 var batchBadge = batchNum > 1 ? ' <span class="badge bg-info text-dark" style="font-size:0.65rem;" title="Split Batch #' + batchNum + '">B' + batchNum + '</span>' : '';
 
-html += '<tr class="' + (status === 'CANCELED' ? 'prf-row-canceled' : '') + '">' +
-  '<td><code>' + erpEsc(p.prf_no) + '</code>' + batchBadge + versionBadge + '</td>' +
+var eprfBadge = p.is_emergency ? ' <span class="prf-eprf-badge" title="' + erpEsc('E-PRF — ' + (p.emergency_reason || '') + (p.emergency_ack_at ? ' · Acknowledged by ' + (p.emergency_ack_by || '—') : ' · HINDI PA NA-ACKNOWLEDGE')) + '"><i class="bi bi-lightning-charge-fill"></i> E-PRF</span>' + (p.emergency_ack_at ? '' : ' <span class="prf-eprf-new">NEW</span>') : '';
+
+html += '<tr class="' + (status === 'CANCELED' ? 'prf-row-canceled' : '') + (p.is_emergency && status !== 'CANCELED' && status !== 'SERVED' ? ' prf-row-eprf' : '') + '">' +
+  '<td><code>' + erpEsc(p.prf_no) + '</code>' + eprfBadge + batchBadge + versionBadge + '</td>' +
       '<td>' + erpEsc(dateStr) + '</td>' +
       '<td>' + erpEsc(p.requestor || '—') + '</td>' +
       '<td class="text-center"><span class="badge ' + categoryBadge + '">' + erpEsc(cat || '—') + '</span></td>' +
@@ -575,7 +586,8 @@ function prfMonitorRenderItemTab() {
 
   // ✅ Apply standard filters + Duplicate filter
   _prfMonitor.filteredItems = baseItems.filter(function(it) {
-    if (statusFilter && String(it.status || 'UNSERVED').toUpperCase() !== statusFilter) return false;
+    if (statusFilter === 'EPRF') { if (!it._eprf) return false; }
+    else if (statusFilter && String(it.status || 'UNSERVED').toUpperCase() !== statusFilter) return false;
 
     // Duplicate logic: Ipakita lang kung >1 ang bilang
     if (dupFilter === 'duplicates') {
@@ -696,7 +708,7 @@ function prfMonitorRenderItemTab() {
         (isSelected ? ' checked' : '') +
         ' onchange="toggleItemSelect(' + it.id + ', this.checked)"></td>' +
       '<td>' + (start + idx + 1) + '</td>' +
-      '<td><span class="prf-link" onclick="viewPrfDetailsFromItem(' + it.prf_id + ')">' + erpEsc(it._prfNo) + '</span>' + versionBadgeSmall + '</td>' +
+      '<td><span class="prf-link" onclick="viewPrfDetailsFromItem(' + it.prf_id + ')">' + erpEsc(it._prfNo) + '</span>' + (it._eprf ? ' <span class="prf-eprf-badge"><i class="bi bi-lightning-charge-fill"></i> E-PRF</span>' : '') + versionBadgeSmall + '</td>' +
       '<td>' + erpEsc(dateStr) + '</td>' +
       '<td><code>' + erpEsc(it.item_code) + '</code>' + dupBadge + '</td>' +
       '<td title="' + erpEsc(it.description || '') + '">' + erpEsc(truncate(it.description || '—', 45)) + '</td>' +
@@ -978,6 +990,17 @@ async function viewPrfDetails(prfId) {
     if (prf.notes) html += '<div class="col-12"><strong>Notes:</strong> ' + erpEsc(prf.notes) + '</div>';
     html += '</div>';
 
+    if (prf.is_emergency) {
+      html += '<div class="alert alert-danger"><div class="fw-bold mb-1"><i class="bi bi-lightning-charge-fill me-1"></i>E-PRF — EMERGENCY</div>' +
+        '<div><strong>Dahilan:</strong> ' + erpEsc(prf.emergency_reason || '—') + '</div>' +
+        '<div class="small">Inihain ni ' + erpEsc(prf.emergency_by || '—') + ' · ' + (prf.emergency_at ? erpEsc(new Date(prf.emergency_at).toLocaleString()) : '—') + '</div>' +
+        '<div class="small">Date needed: <strong>' + erpEsc(String(prf.date_needed || '').slice(0, 10) || '—') + '</strong></div>' +
+        (prf.emergency_ack_at
+          ? '<div class="small mt-1 text-success"><i class="bi bi-check-circle-fill me-1"></i>Acknowledged ni ' + erpEsc(prf.emergency_ack_by || '—') + ' · ' + erpEsc(new Date(prf.emergency_ack_at).toLocaleString()) + '</div>'
+          : '<button class="btn btn-sm btn-danger mt-2" onclick="prfAckEprf(' + prf.id + ')"><i class="bi bi-hand-thumbs-up me-1"></i>Acknowledge — nakita na ng Procurement</button>') +
+        '</div>';
+    }
+
     if (prf.cancelled_at && prf._status === 'CANCELED') {
       html += '<div class="alert alert-danger small"><i class="bi bi-x-octagon-fill me-1"></i><strong>CANCELLED</strong> ' +
         erpEsc(new Date(prf.cancelled_at).toLocaleString()) + ' by ' + erpEsc(prf.cancelled_by || '—') +
@@ -1105,8 +1128,8 @@ function _epAddDays(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.get
 
 // 'PRF#11-20' / 'PRF#11-20.2'  ->  { m:11, d:20, suffix:'.2' } ; iba pang format -> null
 function _epParseDateNo(no) {
-  var m = /^PRF#(\d{1,2})-(\d{1,2})(\.\d+)?$/i.exec(String(no || '').trim());
-  return m ? { m: +m[1], d: +m[2], suffix: m[3] || '' } : null;
+  var m = /^(E-)?PRF#(\d{1,2})-(\d{1,2})(\.\d+)?$/i.exec(String(no || '').trim());
+  return m ? { e: m[1] || '', m: +m[2], d: +m[3], suffix: m[4] || '' } : null;
 }
 
 function openEditPrfNo(prfId, currentPrfNo) {
@@ -1172,7 +1195,7 @@ function _epApplyAutoNo() {
   var nd = _epParse(document.getElementById('editPrfDate').value);
   var old = _epParseDateNo(document.getElementById('editPrfOldNo').value);
   if (!nd || !old) return;
-  document.getElementById('editPrfNewNo').value = 'PRF#' + (nd.getMonth() + 1) + '-' + nd.getDate() + old.suffix;   // pareho ng new-prf.js; buo ang .2 batch suffix
+  document.getElementById('editPrfNewNo').value = old.e + 'PRF#' + (nd.getMonth() + 1) + '-' + nd.getDate() + old.suffix;   // pareho ng new-prf.js; buo ang .2 batch suffix
 }
 (function _epBind() {
   function bind() {
@@ -2596,3 +2619,27 @@ document.addEventListener('DOMContentLoaded', function() {
     }, 250);
   } catch (e) {}
 });
+
+
+// ═══════════════════════════════════════════════════════════
+// E-PRF — Procurement acknowledge (para malaman ng Warehouse na nakita na)
+// ═══════════════════════════════════════════════════════════
+async function prfAckEprf(prfId) {
+  try {
+    var who = localStorage.getItem('ivm_userFullname') || localStorage.getItem('ivm_username') || '';
+    var res = await fetch(erpUrl('prf_documents?id=eq.' + encodeURIComponent(prfId)), {
+      method: 'PATCH', headers: erpHeaders({ 'Prefer': 'return=representation' }),
+      body: JSON.stringify({ emergency_ack_by: who, emergency_ack_at: new Date().toISOString() })
+    });
+    var out = null; try { out = await res.json(); } catch (e) {}
+    if (!res.ok || !out || !out.length) throw new Error(res.ok ? 'hindi pinayagan ng database' : 'HTTP ' + res.status);
+    erpShowToast('E-PRF acknowledged', 'success');
+    var p = (_prfMonitor.allPrfs || []).find(function(x) { return x.id === prfId; });
+    if (p) { p.emergency_ack_by = out[0].emergency_ack_by; p.emergency_ack_at = out[0].emergency_ack_at; }
+    prfMonitorRenderPrfTab();
+    viewPrfDetails(prfId);
+    try { if (window.parent && window.parent !== window && window.parent.erpEprfRefresh) window.parent.erpEprfRefresh(); } catch (e) {}
+    if (window.erpEprfRefresh) window.erpEprfRefresh();
+  } catch (e) { erpShowToast('Hindi na-acknowledge: ' + e.message, 'danger'); }
+}
+window.prfAckEprf = prfAckEprf;

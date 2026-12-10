@@ -240,17 +240,20 @@ async function rpLoadAges() {
     lines = (lines || []).filter(function(l) { return Number(l.open_qty || 0) > 0; });
     var nos = {};
     lines.forEach(function(l) { if (l.prf_no) nos[l.prf_no] = true; });
-    var list = Object.keys(nos), dates = {};
+    var list = Object.keys(nos), dates = {}, emerg = {};
     for (var i = 0; i < list.length; i += 80) {
       var chunk = list.slice(i, i + 80).map(encodeURIComponent).join(',');
-      var docs = await erpFetch('prf_documents', 'select=prf_no,created_at&prf_no=in.(' + chunk + ')&limit=1000');
-      (docs || []).forEach(function(d) { dates[d.prf_no] = d.created_at; });
+      var docs;
+      try { docs = await erpFetch('prf_documents', 'select=prf_no,created_at,is_emergency&prf_no=in.(' + chunk + ')&limit=1000'); }
+      catch (ee) { docs = await erpFetch('prf_documents', 'select=prf_no,created_at&prf_no=in.(' + chunk + ')&limit=1000'); }   // wala pang E-PRF columns
+      (docs || []).forEach(function(d) { dates[d.prf_no] = d.created_at; if (d.is_emergency) emerg[d.prf_no] = true; });
     }
     var map = {};
     lines.forEach(function(l) {
       var days = rpDaysSince(dates[l.prf_no]);
       var e = map[l.item_code] || (map[l.item_code] = { days: null, prfs: [] });
-      e.prfs.push({ prf_no: l.prf_no, status: l.status, open_qty: Number(l.open_qty || 0), days: days });
+      e.prfs.push({ prf_no: l.prf_no, status: l.status, open_qty: Number(l.open_qty || 0), days: days, eprf: !!emerg[l.prf_no] });
+      if (emerg[l.prf_no]) e.eprf = true;
       if (days !== null && (e.days === null || days > e.days)) e.days = days;   // oldest open PRF
     });
     _rp.prfAge = map;
@@ -265,7 +268,7 @@ function rpIsStale(it) { var d = rpAge(it); return rpOnOrder(it) > 0 && d !== nu
 function rpAgeText(d) { return d === 0 ? 'today' : d + (d === 1 ? ' day' : ' days'); }
 function rpAgeTip(it) {
   var a = _rp.prfAge[it.item_code]; if (!a) return '';
-  return a.prfs.map(function(p) { return p.prf_no + ' · ' + (p.status || 'OPEN') + ' · ' + rpNum(p.open_qty) + ' left' + (p.days !== null ? ' · ' + rpAgeText(p.days) + ' old' : ''); }).join('\n');
+  return a.prfs.map(function(p) { return (p.eprf ? '⚡ E-PRF · ' : '') + p.prf_no + ' · ' + (p.status || 'OPEN') + ' · ' + rpNum(p.open_qty) + ' left' + (p.days !== null ? ' · ' + rpAgeText(p.days) + ' old' : ''); }).join('\n');
 }
 function rpStaleCount() { return _rp.allItems.filter(rpIsStale).length; }
 
@@ -670,6 +673,7 @@ function rpRender() {
     var onOrderCell = '<span class="text-muted">—</span>';
     if (onOrder > 0) {
       onOrderCell = '<span class="oo-badge' + (covered ? ' full' : '') + '">' + rpNum(onOrder) + '</span>' +
+        ((_rp.prfAge[it.item_code] || {}).eprf ? '<span class="prf-eprf-badge" title="May E-PRF (emergency) ang item na ito"><i class="bi bi-lightning-charge-fill"></i> E-PRF</span> ' : '') +
         '<span class="oo-prf" title="' + rpEsc(rpAgeTip(it) || it.open_prf_nos || '') + '">' + rpEsc(it.open_prf_nos || '') + '</span>' +
         (ageD !== null ? '<span class="oo-age' + (stale ? ' stale' : '') + '" title="' + rpEsc(rpAgeTip(it)) + '">' + (stale ? 'STALE · ' : '') + rpAgeText(ageD) + '</span>' : '');
     }
@@ -921,6 +925,8 @@ function rpCreatePrfFromSelection() {
   document.getElementById('rpPrfNotedBy').value = rpSavedSignatory('rp_noted_by', RP_DEFAULT_NOTED_BY);
   document.getElementById('rpPrfApprovedBy').value = rpSavedSignatory('rp_approved_by', RP_DEFAULT_APPROVED_BY);
   document.getElementById('rpPrfNotes').value = '';
+  rpEprfReset();
+  rpEprfProbe();
   document.getElementById('rpAddItemInput').value = '';
   document.getElementById('rpAddItemResults').style.display = 'none';
 
@@ -937,6 +943,49 @@ function rpShowPrfModal() {
   rpDraftsRefreshUi();
   rpLoadCatalog(); // warm up the "add other item" search
   rpLoadOpenMap().then(function() { rpStashModalVals(); rpRefreshModal(); }); // fresh open-PRF info → re-draw
+}
+
+// ═══════════════════════════════════════════════════════════
+// E-PRF (Emergency PRF) — kapareho ng normal na PRF; may tanda, dahilan at maikling Date Needed.
+// Hindi binabago ang PRF number (para hindi masira ang PO matching) — ang tanda ay nasa is_emergency.
+// Setup: run eprf-columns.sql in Supabase once.
+// ═══════════════════════════════════════════════════════════
+_rp.eprf = { on: false, days: 2, ready: false };
+
+function rpEprfIso(n) {
+  var d = new Date(); d.setDate(d.getDate() + n);
+  var p = function(x) { return String(x).padStart(2, '0'); };
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+}
+async function rpEprfProbe() {
+  try { var r = await fetch(erpUrl('prf_documents?select=is_emergency&limit=1'), { headers: erpHeaders() }); _rp.eprf.ready = r.ok; }
+  catch (e) { _rp.eprf.ready = false; }
+  var hint = document.getElementById('rpEprfSqlHint'), btn = document.getElementById('rpEprfBtnEmerg');
+  if (hint) hint.style.display = _rp.eprf.ready ? 'none' : '';
+  if (btn) btn.disabled = !_rp.eprf.ready;
+}
+function rpEprfDays(n) {
+  _rp.eprf.days = n;
+  document.querySelectorAll('[data-rp-eprf-days]').forEach(function(b) { b.classList.toggle('active', Number(b.getAttribute('data-rp-eprf-days')) === n); });
+  var t = document.getElementById('rpEprfDateTxt');
+  if (t) t.textContent = new Date(rpEprfIso(n) + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+}
+function rpEprfSet(on) {
+  if (on && !_rp.eprf.ready) { erpShowToast('Hindi pa na-run ang eprf-columns.sql sa Supabase', 'warning'); return; }
+  _rp.eprf.on = !!on;
+  document.getElementById('rpEprfBtnNormal').classList.toggle('active', !on);
+  var e = document.getElementById('rpEprfBtnEmerg');
+  e.classList.toggle('active', on); e.classList.toggle('btn-danger', on); e.classList.toggle('btn-outline-danger', !on);
+  document.getElementById('rpEprfFields').style.display = on ? '' : 'none';
+  document.getElementById('rpEprfBox').classList.toggle('on', on);
+  var cb = document.getElementById('rpBtnCreatePrf');
+  if (cb) { cb.classList.toggle('btn-danger', on); cb.classList.toggle('btn-primary', !on); var lb = cb.querySelector('.rp-create-lbl'); if (lb) lb.textContent = on ? 'Create E-PRF' : 'Create PRF'; }
+  if (on) { rpEprfDays(_rp.eprf.days); var ta = document.getElementById('rpEprfReason'); if (ta) ta.focus(); }
+}
+function rpEprfReset() {
+  _rp.eprf.on = false; _rp.eprf.days = 2;
+  var ta = document.getElementById('rpEprfReason'); if (ta) ta.value = '';
+  rpEprfSet(false); rpEprfDays(2);
 }
 
 function rpRefreshModal() {
@@ -1203,7 +1252,9 @@ async function rpSubmitPrf() {
 
   var plan = rpPlanFor(rows);
   var totalPrfs = plan.reduce(function(s, p) { return s + p.prfs; }, 0);
-  if (!confirm('Create ' + totalPrfs + ' PRF' + (totalPrfs === 1 ? '' : 's') + ' with ' + items.length + ' item(s)?')) return;
+  var eprf = _rp.eprf.on, eprfReason = eprf ? String((document.getElementById('rpEprfReason') || {}).value || '').trim() : '', eprfDate = eprf ? rpEprfIso(_rp.eprf.days) : '';
+  if (eprf && eprfReason.length < 5) { erpShowToast('E-PRF: isulat kung bakit emergency (para maintindihan ng Procurement)', 'warning'); var re = document.getElementById('rpEprfReason'); if (re) re.focus(); return; }
+  if (!confirm((eprf ? '🚨 E-PRF (EMERGENCY)\nDahilan: ' + eprfReason + '\nKailangan sa: ' + eprfDate + '\n\n' : '') + 'Create ' + totalPrfs + ' ' + (eprf ? 'E-PRF' : 'PRF') + (totalPrfs === 1 || eprf ? '' : 's') + ' with ' + items.length + ' item(s)?')) return;
 
   _rp.isSubmitting = true;
   var btn = document.getElementById('rpBtnCreatePrf');
@@ -1257,6 +1308,24 @@ async function rpSubmitPrf() {
       }
     }
 
+    // E-PRF: markahan ang bawat nagawang PRF at ilagay ang maikling Date Needed (hindi tahimik — kung pumalya, sasabihin)
+    if (eprf) {
+      var who = preparedBy || 'WAREHOUSE', eprfFailed = false;
+      for (var ei = 0; ei < (res.prfs || []).length; ei++) {
+        var cp = res.prfs[ei];
+        try {
+          var flt = cp.id ? 'id=eq.' + encodeURIComponent(cp.id) : 'prf_no=eq.' + encodeURIComponent(cp.prf_no);
+          var er = await fetch(erpUrl('prf_documents?' + flt), {
+            method: 'PATCH', headers: erpHeaders({ 'Prefer': 'return=minimal' }),
+            body: JSON.stringify({ is_emergency: true, emergency_reason: eprfReason, emergency_at: new Date().toISOString(), emergency_by: who, date_needed: eprfDate })
+          });
+          if (!er.ok) eprfFailed = true;
+        } catch (ee) { eprfFailed = true; }
+      }
+      if (eprfFailed) erpShowToast('Nagawa ang PRF pero HINDI na-save ang E-PRF tanda. Buksan sa PRF Monitor at sabihan ang Dev.', 'danger');
+      else erpShowToast('E-PRF created — makikita agad ng Procurement', 'success');
+    }
+
     try {
       localStorage.setItem('rp_noted_by', notedBy);
       localStorage.setItem('rp_approved_by', approvedBy);
@@ -1265,7 +1334,7 @@ async function rpSubmitPrf() {
     _rp.prfsChanged = true;
     if (_rp.draftId) { rpDraftDelete(_rp.draftId); _rp.draftId = null; }   // na-create na ang PRF → wala na ang draft
     rpClosePrfModal();
-    rpShowSuccessModal(res.prfs || []);
+    rpShowSuccessModal(res.prfs || [], eprf);
     _rp.selectedItems = {};
     _rp.extraItems = [];
     _rp.modalVals = {};
@@ -1281,12 +1350,12 @@ async function rpSubmitPrf() {
   }
 }
 
-function rpShowSuccessModal(prfs) {
+function rpShowSuccessModal(prfs, isEprf) {
   var totalItems = 0, totalQty = 0;
   prfs.forEach(function(p) { totalItems += Number(p.items || 0); totalQty += Number(p.total_qty || 0); });
 
   document.getElementById('rpSuccessLabel').textContent =
-    prfs.length === 1 ? 'Successfully created:' : 'Successfully created ' + prfs.length + ' PRFs:';
+    (isEprf ? '⚡ E-PRF — ' : '') + (prfs.length === 1 ? 'Successfully created:' : 'Successfully created ' + prfs.length + ' PRFs:');
   document.getElementById('rpSuccessPrfNo').innerHTML = prfs.map(function(p) {
     return rpEsc(p.prf_no) + ' <span class="text-muted small">(' + rpEsc(p.category) + ')</span>';
   }).join('<br>');

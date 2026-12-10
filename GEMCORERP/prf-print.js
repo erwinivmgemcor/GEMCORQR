@@ -133,6 +133,10 @@ function buildPrfPrintHtml(prf, items) {
         '<div class="prf-print-title">PURCHASE REQUISITION FORM' + versionLabel + '</div>' +
       '</div>' +
     '</div>' +
+    (prf.is_emergency
+      ? '<div style="border:3px solid #dc2626;color:#dc2626;font-weight:800;text-align:center;padding:4px 8px;margin:4px 0 6px;font-size:13pt;letter-spacing:2px;-webkit-print-color-adjust:exact;print-color-adjust:exact;">E-PRF &mdash; EMERGENCY / URGENT' +
+        '<div style="font-size:8.5pt;font-weight:600;letter-spacing:0;color:#000;margin-top:2px;">' + printEsc(prf.emergency_reason || '') + '</div></div>'
+      : '') +
 
     '<table class="prf-print-meta">' +
       '<tr>' +

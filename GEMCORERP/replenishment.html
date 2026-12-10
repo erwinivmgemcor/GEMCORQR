@@ -152,6 +152,7 @@ tr.row-stale { border-left-color:#dc2626; background:#fff7f7; color:#475569; }
 <script defer src="erp-supabase.js"></script>
 <script defer src="erp-nav.js"></script>
 <script defer src="erp-shortcuts.js"></script>
+<script defer src="erp-eprf.js"></script>
 <script defer src="replenishment.js"></script>
 <script defer src="notif-alerts.js"></script>
 <script defer src="notifications.js"></script>
@@ -184,6 +185,10 @@ tr.row-stale { border-left-color:#dc2626; background:#fff7f7; color:#475569; }
 </nav>
 
 <div class="erp-container">
+
+  <!-- E-PRF: bukas na emergency PRF (Procurement / Management / Warehouse) -->
+  <div id="eprfBanner" style="display:none;"></div>
+
 
   <!-- PAGE HEADER -->
   <div class="erp-page-header">
@@ -429,6 +434,40 @@ tr.row-stale { border-left-color:#dc2626; background:#fff7f7; color:#475569; }
         <div class="alert alert-info small py-2 mb-2" id="rpPrfPlan"></div>
         <div class="alert alert-danger small py-2 mb-3" id="rpPrfWarn" style="display:none;"></div>
 
+        <!-- E-PRF switch -->
+        <div class="rp-eprf-box mb-3" id="rpEprfBox">
+          <div class="d-flex flex-wrap align-items-center gap-3">
+            <div style="min-width:170px;">
+              <div class="fw-bold">Type ng PRF</div>
+              <div class="small text-muted">Normal ang karaniwan. E-PRF kung kailangan ng Procurement agad.</div>
+            </div>
+            <div class="btn-group" role="group" aria-label="PRF type">
+              <button type="button" class="btn btn-outline-primary active" id="rpEprfBtnNormal" onclick="rpEprfSet(false)"><i class="bi bi-file-earmark-text me-1"></i>Normal PRF</button>
+              <button type="button" class="btn btn-outline-danger" id="rpEprfBtnEmerg" onclick="rpEprfSet(true)"><i class="bi bi-lightning-charge-fill me-1"></i>E-PRF (Emergency)</button>
+            </div>
+            <div class="small" id="rpEprfSqlHint" style="display:none;color:#b45309;"><i class="bi bi-exclamation-triangle me-1"></i>Hindi pa na-run ang <code>eprf-columns.sql</code> — hindi pa magagamit ang E-PRF.</div>
+          </div>
+          <div id="rpEprfFields" style="display:none;margin-top:14px;">
+            <div class="alert alert-danger py-2 small mb-3"><i class="bi bi-lightning-charge-fill me-1"></i><strong>E-PRF:</strong> lalabas sa itaas ng listahan ng Procurement na may pulang tanda at makakatanggap sila ng alert. Gamitin lang kung talagang kailangan agad.</div>
+            <div class="row g-3">
+              <div class="col-md-8">
+                <label class="form-label fw-bold">Bakit emergency? <span class="text-danger">*</span></label>
+                <textarea id="rpEprfReason" class="form-control" rows="2" maxlength="300" placeholder="Hal.: Huminto ang Line 2, wala nang 2.0mm wire. Kailangan bukas ng umaga."></textarea>
+              </div>
+              <div class="col-md-4">
+                <label class="form-label fw-bold">Kailangan sa loob ng</label>
+                <div class="btn-group w-100" role="group">
+                  <button type="button" class="btn btn-sm btn-outline-danger" data-rp-eprf-days="0" onclick="rpEprfDays(0)">Ngayon</button>
+                  <button type="button" class="btn btn-sm btn-outline-danger" data-rp-eprf-days="1" onclick="rpEprfDays(1)">1 araw</button>
+                  <button type="button" class="btn btn-sm btn-outline-danger active" data-rp-eprf-days="2" onclick="rpEprfDays(2)">2 araw</button>
+                  <button type="button" class="btn btn-sm btn-outline-danger" data-rp-eprf-days="3" onclick="rpEprfDays(3)">3 araw</button>
+                </div>
+                <div class="form-text">Date Needed: <b id="rpEprfDateTxt"></b></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <div class="row g-3 mb-3">
           <div class="col-md-6">
             <label class="form-label fw-bold">Noted By <span class="text-muted small">(optional)</span></label>
@@ -479,7 +518,7 @@ tr.row-stale { border-left-color:#dc2626; background:#fff7f7; color:#475569; }
         </button>
         <button type="button" class="btn btn-outline-secondary" onclick="rpClosePrfModal()">Cancel</button>
         <button type="button" class="btn btn-primary" id="rpBtnCreatePrf" onclick="rpSubmitPrf()">
-          <i class="bi bi-check-circle me-1"></i>Create PRF
+          <i class="bi bi-check-circle me-1"></i><span class="rp-create-lbl">Create PRF</span>
         </button>
       </div>
     </div>

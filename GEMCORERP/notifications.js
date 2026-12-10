@@ -92,6 +92,7 @@ async function fetchNotifications() {
     try { notifications = notifications.concat(await fetchCapexNotifications()); } catch (e) { console.warn('[CAPEX notif]', e && e.message); }
 
     // Tickets (bug / request) — fails quietly if tickets.sql was not run
+    try { notifications = notifications.concat(await fetchEprfNotifications()); } catch (e) { console.warn('[E-PRF notif]', e && e.message); }
     try { notifications = notifications.concat(await fetchTicketNotifications()); } catch (e) { console.warn('[Ticket notif]', e && e.message); }
 
     // Stock / conflict alerts (warehouse): bell-only here; their sound/toast is handled by stock-alerts.js
@@ -240,6 +241,39 @@ async function fetchWarehouseNotifications() {
 //   Requestor   : approved / rejected, and "your item arrived"
 // Procurement is not part of CAPEX any more.
 // ═══════════════════════════════════════════════════════════
+// E-PRF: Procurement / Management / Dev — bagong emergency PRF na hindi pa na-acknowledge.
+//        Warehouse — na-acknowledge na ng Procurement ang E-PRF nila (huling 3 araw).
+async function fetchEprfNotifications() {
+  var role = _notifState.userRole, out = [];
+  if (['procurement', 'management', 'dev', 'warehouse'].indexOf(role) === -1) return out;
+  var list = [];
+  try {   // wala pang columns (hindi pa na-run ang eprf-columns.sql) → walang E-PRF, walang error
+    var since = new Date(Date.now() - 60 * 86400000).toISOString();
+    var docs = await erpFetch('prf_documents', 'select=id,prf_no,category,emergency_reason,emergency_by,emergency_at,emergency_ack_by,emergency_ack_at,total_items,created_at' +
+      '&is_emergency=eq.true&cancelled_at=is.null&created_at=gte.' + encodeURIComponent(since) + '&order=created_at.desc&limit=100') || [];
+    if (docs.length) {
+      var its = await erpFetch('prf_items', 'select=prf_id,status&prf_id=in.(' + docs.map(function (d) { return d.id; }).join(',') + ')&limit=5000') || [];
+      var open = {}; its.forEach(function (i) { var s = String(i.status || 'UNSERVED').toUpperCase(); if (s === 'UNSERVED' || s === 'STAGGERED') open[i.prf_id] = true; });
+      list = docs.filter(function (d) { return open[d.id]; });
+    }
+  } catch (e) { return out; }
+  var threeAgo = Date.now() - 3 * 86400000;
+  list.forEach(function (d) {
+    if (role === 'warehouse') {
+      if (d.emergency_ack_at && new Date(d.emergency_ack_at).getTime() >= threeAgo) {
+        out.push({ id: 'eprf_ack_' + d.id, type: 'eprf_ack', icon: 'bi-check-circle-fill', iconColor: '#16a34a',
+          title: 'E-PRF na-acknowledge ng Procurement', subtitle: d.prf_no + ' · ' + (d.emergency_reason || ''), meta: 'Acknowledged ni ' + (d.emergency_ack_by || '—'),
+          timestamp: d.emergency_ack_at, link: 'replenishment.html#prfs', docNo: d.prf_no });
+      }
+    } else if (!d.emergency_ack_at) {
+      out.push({ id: 'eprf_new_' + d.id, type: 'eprf_new', icon: 'bi-lightning-charge-fill', iconColor: '#dc2626',
+        title: 'E-PRF — kailangan agad', subtitle: d.prf_no + ' · ' + (d.emergency_reason || ''), meta: (d.category || '') + ' · ' + (d.total_items || 0) + ' item(s) · ni ' + (d.emergency_by || '—'),
+        timestamp: d.emergency_at || d.created_at, link: 'replenishment.html#prfs', docNo: d.prf_no });
+    }
+  });
+  return out;
+}
+
 async function fetchCapexNotifications() {
   var role = _notifState.userRole, user = String(_notifState.username || '').toLowerCase(), full = String(_notifState.userFullname || '').replace(/\s+/g, ' ').trim().toLowerCase();
   var out = [], set = {};
