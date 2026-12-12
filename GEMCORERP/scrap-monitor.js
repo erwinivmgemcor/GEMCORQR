@@ -455,42 +455,48 @@ function scAmountWords(n) {
   return words + (cent ? ' and ' + cent + '/100' : '') + ' Only';
 }
 
+// Half of a short bond (8.5 x 11 in) = 8.5 x 5.5 in. For half of A4 use { w: 210, h: 148.5 }.
+var SC_PAPER = { w: 215.9, h: 139.7 };
 function scBuildPrintHtml(s, logoUrl) {
   var t = scSaleTotals(s), blank = '&nbsp;';
   var val = function (v) { return v ? scEsc(v) : blank; };
-  var rows = s.erp_scrap_sale_lines.map(function (l) {
+  // only the lines that have a value (no fixed 8 rows), then one spacer row so the total is not glued to the last item
+  var rows = (s.erp_scrap_sale_lines || []).filter(function (l) { return scNorm(l.scrap_class) || Number(l.amount) || Number(l.weight_kg) || Number(l.quantity); }).map(function (l) {
     return '<tr><td>' + scEsc(scNorm(l.scrap_class)) + '</td><td class="n">' + (l.quantity == null ? '' : scKg(l.quantity)) + '</td><td class="n">' + (Number(l.weight_kg) ? scKg(l.weight_kg) : '') +
       '</td><td class="n">' + (Number(l.price_per_kg) ? scPeso(l.price_per_kg) : '') + '</td><td class="n">' + scPeso(l.amount) + '</td></tr>';
   }).join('');
-  for (var i = s.erp_scrap_sale_lines.length; i < 8; i++) rows += '<tr class="fill"><td>&nbsp;</td><td></td><td></td><td></td><td></td></tr>';
+  rows += '<tr class="sp"><td colspan="5">&nbsp;</td></tr>';
+  var W = SC_PAPER.w, H = SC_PAPER.h;
   return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Scrap Selling Form — SSF-' + scEsc(s.ssf_no == null ? '' : s.ssf_no) + '</title><style>' +
-    '@page{size:A4 portrait;margin:14mm}' +
-    '*{box-sizing:border-box}body{font-family:"Segoe UI",Arial,Helvetica,sans-serif;font-size:12.5px;color:#0f172a;margin:0;padding:26px 34px;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
-    '.page{max-width:780px;margin:0 auto}' +
-    '.hd{display:flex;justify-content:space-between;align-items:center;padding-bottom:12px;border-bottom:4px solid #1e3a5f;position:relative}' +
-    '.hd:after{content:"";position:absolute;left:0;bottom:-8px;width:90px;height:4px;background:#16a34a}' +
-    '.hd img{height:54px;display:block}' +
-    '.ttl{text-align:right}.ttl h1{margin:0;font-size:22px;letter-spacing:.09em;color:#1e3a5f}' +
-    '.ssf{display:inline-block;margin-top:6px;padding:4px 14px;border:2px solid #1e3a5f;border-radius:6px;font-weight:800;font-size:14px;color:#1e3a5f}' +
-    '.info{display:flex;gap:28px;margin:26px 0 16px}.info .f{flex:1}.info .f.sm{flex:0 0 190px}' +
-    '.lbl{font-size:10px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:#64748b;margin-bottom:3px}' +
-    '.line{border-bottom:1.5px solid #334155;padding:2px 2px 3px;min-height:22px;font-size:13.5px;font-weight:600}' +
+    '@page{size:' + W + 'mm ' + H + 'mm;margin:0}' +
+    '*{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff}' +
+    'body{width:' + W + 'mm;font-family:"Segoe UI",Arial,Helvetica,sans-serif;font-size:10.5px;color:#0f172a;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+    '.page{padding:7mm 9mm 5mm}' +
+    '.hd{display:flex;justify-content:space-between;align-items:center;padding-bottom:6px;border-bottom:3px solid #1e3a5f;position:relative}' +
+    '.hd:after{content:"";position:absolute;left:0;bottom:-6px;width:70px;height:3px;background:#16a34a}' +
+    '.hd img{height:36px;display:block}' +
+    '.ttl{text-align:right}.ttl h1{margin:0;font-size:16px;letter-spacing:.09em;color:#1e3a5f}' +
+    '.ssf{display:inline-block;margin-top:3px;padding:2px 10px;border:1.5px solid #1e3a5f;border-radius:5px;font-weight:800;font-size:11px;color:#1e3a5f}' +
+    '.info{display:flex;gap:20px;margin:12px 0 8px}.info .f{flex:1}.info .f.sm{flex:0 0 150px}' +
+    '.lbl{font-size:8.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:#64748b;margin-bottom:1px}' +
+    '.line{border-bottom:1.2px solid #334155;padding:1px 2px 2px;min-height:17px;font-size:11.5px;font-weight:600}' +
     'table{width:100%;border-collapse:collapse}' +
-    'th{background:#1e3a5f;color:#fff;font-size:11px;letter-spacing:.05em;text-transform:uppercase;padding:8px 10px;text-align:left}' +
-    'th.n,td.n{text-align:right}td{padding:7px 10px;border-bottom:1px solid #cbd5e1;font-size:12.5px;height:28px}' +
+    'th{background:#1e3a5f;color:#fff;font-size:9px;letter-spacing:.05em;text-transform:uppercase;padding:4px 8px;text-align:left}' +
+    'th.n,td.n{text-align:right}td{padding:3px 8px;border-bottom:1px solid #cbd5e1;font-size:10.5px;height:19px}' +
     'tbody tr:nth-child(even){background:#f8fafc}' +
     'td:first-child{font-weight:600}' +
-    'tr.tot td{background:#e8eef7;border-top:2px solid #1e3a5f;border-bottom:2px solid #1e3a5f;font-weight:800;font-size:13.5px}' +
-    '.words{margin-top:10px;padding:8px 12px;background:#f1f5f9;border-left:4px solid #16a34a;font-size:12px}.words b{color:#1e3a5f}' +
-    '.sigs{display:flex;gap:36px;margin-top:32px}.sig{flex:1}.sig .name{border-bottom:1.5px solid #334155;min-height:26px;padding:2px;font-weight:600;font-size:13px}' +
-    '.sig .cap{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#475569;margin-top:4px}' +
-    '.sig .dt{font-size:11px;color:#475569;margin-top:2px}' +
-    '.fin{margin-top:22px;border:1.5px solid #1e3a5f;border-radius:8px;overflow:hidden}' +
-    '.fin .h{background:#e8eef7;padding:7px 14px;font-weight:800;font-size:11.5px;letter-spacing:.07em;color:#1e3a5f}' +
-    '.fin .b{display:flex;gap:28px;padding:14px 14px 16px}.fin .b>div{flex:1}' +
-    '.ar{font-size:15px;font-weight:800;color:#1e3a5f}' +
-    '.ft{margin-top:22px;padding-top:8px;border-top:1px solid #cbd5e1;display:flex;justify-content:space-between;font-size:10px;color:#94a3b8}' +
-    '@media print{body{padding:0}}</style></head><body><div class="page">' +
+    'tr.sp td{height:22px;border-bottom:none;background:#fff}' +
+    'tr.tot td{background:#e8eef7;border-top:2px solid #1e3a5f;border-bottom:2px solid #1e3a5f;font-weight:800;font-size:11.5px;height:21px}' +
+    '.words{margin-top:6px;padding:4px 10px;background:#f1f5f9;border-left:3px solid #16a34a;font-size:10px}.words b{color:#1e3a5f}' +
+    '.sigs{display:flex;gap:28px;margin-top:14px}.sig{flex:1}.sig .name{border-bottom:1.2px solid #334155;min-height:19px;padding:1px 2px;font-weight:600;font-size:11px}' +
+    '.sig .cap{font-size:8.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#475569;margin-top:2px;display:inline-block}' +
+    '.sig .dt{font-size:9px;color:#475569;display:inline-block;margin-left:10px}' +
+    '.boxes{display:flex;gap:10px;margin-top:10px}.fin{flex:1;border:1.2px solid #1e3a5f;border-radius:6px;overflow:hidden}' +
+    '.fin .h{background:#e8eef7;padding:3px 9px;font-weight:800;font-size:9px;letter-spacing:.06em;color:#1e3a5f}' +
+    '.fin .b{display:flex;gap:10px;padding:6px 9px 7px}.fin .b>div{flex:1}.fin .line{min-height:19px}' +
+    '.ar{font-size:12px;font-weight:800;color:#1e3a5f}' +
+    '.ft{margin-top:6px;display:flex;justify-content:space-between;font-size:8px;color:#94a3b8}' +
+    '</style></head><body><div class="page" id="pg">' +
     '<div class="hd"><img src="' + scEsc(logoUrl) + '" alt="GEMCOR"><div class="ttl"><h1>SCRAP SELLING FORM</h1><div class="ssf">SSF No. ' + (s.ssf_no == null ? '____' : scEsc(s.ssf_no)) + '</div></div></div>' +
     '<div class="info"><div class="f sm"><div class="lbl">Date</div><div class="line">' + scEsc(scFmtDate(s.sale_date)) + '</div></div>' +
     '<div class="f"><div class="lbl">Buyer Name</div><div class="line">' + val(s.buyer_name) + '</div></div></div>' +
@@ -498,16 +504,16 @@ function scBuildPrintHtml(s, logoUrl) {
     '<tr class="tot"><td>TOTAL</td><td></td><td class="n">' + scKg(t.kg) + '</td><td></td><td class="n">' + scPeso(t.amt) + '</td></tr></tbody></table>' +
     '<div class="words"><b>Amount in words:</b> ' + scEsc(scAmountWords(t.amt)) + '</div>' +
     (s.remarks ? '<div class="words" style="border-left-color:#f59e0b"><b>Remarks:</b> ' + scEsc(s.remarks) + '</div>' : '') +
-    '<div class="sigs"><div class="sig"><div class="name">' + val(s.disposed_by) + '</div><div class="cap">Disposed By</div><div class="dt">Date: ' + scEsc(scFmtDate(s.sale_date)) + '</div></div>' +
-    '<div class="sig"><div class="name">' + val(s.approved_by) + '</div><div class="cap">Approved By</div><div class="dt">Date: ________________</div></div></div>' +
-    '<div class="fin"><div class="h">SCRAP RECEIVED BY (BUYER)</div><div class="b">' +
+    '<div class="sigs"><div class="sig"><div class="name">' + val(s.disposed_by) + '</div><span class="cap">Disposed By</span><span class="dt">Date: ' + scEsc(scFmtDate(s.sale_date)) + '</span></div>' +
+    '<div class="sig"><div class="name">' + val(s.approved_by) + '</div><span class="cap">Approved By</span><span class="dt">Date: ____________</span></div></div>' +
+    '<div class="boxes"><div class="fin"><div class="h">SCRAP RECEIVED BY (BUYER)</div><div class="b">' +
     '<div><div class="lbl">Name</div><div class="line">' + blank + '</div></div>' +
     '<div><div class="lbl">Signature</div><div class="line">' + blank + '</div></div>' +
-    '<div style="flex:0 0 150px"><div class="lbl">Date</div><div class="line">' + blank + '</div></div></div></div>' +
+    '<div style="flex:0 0 62px"><div class="lbl">Date</div><div class="line">' + blank + '</div></div></div></div>' +
     '<div class="fin"><div class="h">PAYMENT RECEIVED BY (FINANCE)</div><div class="b">' +
     '<div><div class="lbl">Name</div><div class="line">' + val(s.received_by) + '</div></div>' +
     '<div><div class="lbl">Signature / Date</div><div class="line">' + blank + '</div></div>' +
-    '<div style="flex:0 0 150px"><div class="lbl">AR No.</div><div class="line ar">' + val(s.ar_no) + '</div></div></div></div>' +
+    '<div style="flex:0 0 62px"><div class="lbl">AR No.</div><div class="line ar">' + val(s.ar_no) + '</div></div></div></div></div>' +
     '<div class="ft"><span>GEMCOR ERP — Scrap Monitoring</span><span>Printed ' + scEsc(scFmtDate(scIso(new Date()))) + '</span></div>' +
     '</div></body></html>';
 }
@@ -518,7 +524,7 @@ function scPrint(id) {
   var w = window.open('', '_blank');
   if (!w) return scToast('I-allow ang pop-ups para ma-print ang form.');
   w.document.open(); w.document.write(scBuildPrintHtml(s, logo)); w.document.close();
-  var go = function () { try { w.focus(); w.print(); } catch (e) {} };
+  var go = function () { try { var pg = w.document.getElementById('pg'), maxH = SC_PAPER.h * 96 / 25.4 - 2; if (pg && pg.scrollHeight > maxH) pg.style.zoom = Math.max(maxH / pg.scrollHeight, 0.6); w.focus(); w.print(); } catch (e) {} };
   var img = w.document.querySelector('img');
   if (img && !img.complete) { img.onload = go; img.onerror = go; setTimeout(go, 2500); } else { setTimeout(go, 250); }
 }
