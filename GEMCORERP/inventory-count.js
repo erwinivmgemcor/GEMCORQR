@@ -538,7 +538,7 @@ function icStopScanner() {
     _ic.scanner.stop().then(function() {
       _ic.scanner.clear();
       _ic.scanner = null;
-      _ic.scannerActive = false;
+      _ic.scannerActive = false; _ic.scannerPaused = false;
       document.getElementById('btnStartScan').innerHTML = '<i class="bi bi-camera-video me-1"></i>Start Camera';
       document.getElementById('btnStartScan').className = 'btn btn-primary flex-fill';
       document.getElementById('icScanBox').classList.add('d-none');
@@ -546,7 +546,25 @@ function icStopScanner() {
   }
 }
 
+// Habang bukas ang qty form (o nagse-save), HUWAG tumanggap ng scan — kung hindi, nare-reset ang tina-type na qty
+// kapag nakatutok pa ang camera sa QR. Pagkasara ng form, may 2 segundong pahinga bago mag-scan ulit.
+function icPauseScanner() { try { if (_ic.scanner && _ic.scannerActive && !_ic.scannerPaused) { _ic.scanner.pause(true); _ic.scannerPaused = true; } } catch (e) {} }
+function icResumeScanner() { try { if (_ic.scanner && _ic.scannerPaused) { _ic.scanner.resume(); } } catch (e) {} _ic.scannerPaused = false; }
+function icBindQtyModalEvents() {
+  var el = document.getElementById('qtyInputModal');
+  if (!el || el._icBound) return; el._icBound = true;
+  el.addEventListener('hidden.bs.modal', function () {
+    _ic.qtyOpen = false;
+    _ic.scanLockUntil = Date.now() + 2000;
+    setTimeout(icResumeScanner, 600);
+  });
+}
+
 function icOnScanSuccess(decodedText) {
+  var now = Date.now();
+  if (_ic.qtyOpen || _ic.isSaving || (_ic.scanLockUntil && now < _ic.scanLockUntil)) return;   // may bukas na qty form / kakasara lang
+  if (decodedText === _ic.lastScanText && now - (_ic.lastScanAt || 0) < 2500) return;          // iisang QR na paulit-ulit na nababasa
+  _ic.lastScanText = decodedText; _ic.lastScanAt = now;
   console.log('[IC Scan]', decodedText);
   var itemCode = icExtractItemCode(decodedText);
   if (!itemCode) {
@@ -871,6 +889,8 @@ window.addEventListener('resize', function() {
 // QTY INPUT MODAL
 // ═══════════════════════════════════════════════════════════
 function icOpenQtyInputModal(item) {
+  if (_ic.qtyOpen) return;   // isa lang ang qty form sa isang pagkakataon
+  _ic.qtyOpen = true; icBindQtyModalEvents(); icPauseScanner();
   _ic.currentQtyItem = item;
 
   document.getElementById('qtyInputItemCode').textContent = item.item_code;
@@ -1179,6 +1199,21 @@ async function icSubmitForReview() {
 
   if (!confirm(msg)) return;
 
+  // FULL COUNT lang: ang hindi nabilang = wala sa shelves → gawing 0 (mag-a-adjust sa pag-approve)
+  if (_ic.currentSession.count_type === 'FULL' && uncounted > 0) {
+    var targets = _ic.currentItems.filter(function(it) { return !icIsCounted(it) && Number(it.system_qty || 0) !== 0; });
+    if (targets.length) {
+      var z = 'FULL COUNT — ' + targets.length + ' item(s) ang HINDI nabilang at may stock sa system.\n\n' +
+        'OK = gawing 0 ang lahat ng hindi nabilang (kapag na-approve, magiging 0 ang stock nila).\n' +
+        'Cancel = iwanan silang \"not counted\" (hindi gagalawin ang stock).\n\n' +
+        'Siguraduhing tapos na ang pag-scan ng LAHAT ng lugar/shelves bago pumili ng OK.';
+      if (confirm(z)) {
+        try { await icZeroUncounted(targets); }
+        catch (err) { console.error('[icZeroUncounted]', err); icShowToast('Hindi natapos ang zero-out: ' + err.message + ' — hindi pa na-submit.', 'danger'); return; }
+      }
+    }
+  }
+
   try {
     await icRpc('erp_ic_submit', { p_count_id: _ic.currentSession.id, p_user: icCurrentUser() });
     icShowToast('✅ Submitted for review', 'success');
@@ -1189,6 +1224,17 @@ async function icSubmitForReview() {
   }
 }
 
+// Itinatala bilang counted = 0 (remarks: auto-zero) ang mga hindi nabilang. Pwede pang baguhin habang IN_PROGRESS.
+async function icZeroUncounted(targets) {
+  var size = 150, done = 0;
+  for (var i = 0; i < targets.length; i += size) {
+    var rows = targets.slice(i, i + size).map(function(it) { return { id: it.id, counted_qty: 0, remarks: 'Not found in full count (auto-zero)' }; });
+    var r = await icRpc('erp_ic_save_manual', { p_count_id: _ic.currentSession.id, p_rows: rows, p_user: icCurrentUser() });
+    (r.items || []).forEach(icApplyItem); icApplyStats(r.stats);
+    done += rows.length; icShowToast('Zeroing uncounted… ' + done + ' / ' + targets.length, 'info');
+  }
+  icUpdateProgress(); icUpdateRecentScans(); icUpdateVarianceSummary();
+}
 window.icSubmitForReview = icSubmitForReview;
 
 function icRenderReviewView() {
