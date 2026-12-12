@@ -455,8 +455,9 @@ function scAmountWords(n) {
   return words + (cent ? ' and ' + cent + '/100' : '') + ' Only';
 }
 
-// Half of a short bond (8.5 x 11 in) = 8.5 x 5.5 in. For half of A4 use { w: 210, h: 148.5 }.
-var SC_PAPER = { w: 215.9, h: 139.7 };
+// WHOLE bond paper, portrait. The form only uses the TOP HALF of the sheet (h / 2); the bottom half stays blank.
+// A4 = { w: 210, h: 297 } · Short bond (Letter) = { w: 215.9, h: 279.4 } · Long bond (Legal) = { w: 215.9, h: 355.6 }
+var SC_PAPER = { w: 210, h: 297 };
 function scBuildPrintHtml(s, logoUrl) {
   var t = scSaleTotals(s), blank = '&nbsp;';
   var val = function (v) { return v ? scEsc(v) : blank; };
@@ -466,7 +467,7 @@ function scBuildPrintHtml(s, logoUrl) {
       '</td><td class="n">' + (Number(l.price_per_kg) ? scPeso(l.price_per_kg) : '') + '</td><td class="n">' + scPeso(l.amount) + '</td></tr>';
   }).join('');
   rows += '<tr class="sp"><td colspan="5">&nbsp;</td></tr>';
-  var W = SC_PAPER.w, H = SC_PAPER.h;
+  var W = SC_PAPER.w, H = SC_PAPER.h;   // page = whole sheet; content is kept in the top half
   return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Scrap Selling Form — SSF-' + scEsc(s.ssf_no == null ? '' : s.ssf_no) + '</title><style>' +
     '@page{size:' + W + 'mm ' + H + 'mm;margin:0}' +
     '*{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff}' +
@@ -524,7 +525,7 @@ function scPrint(id) {
   var w = window.open('', '_blank');
   if (!w) return scToast('I-allow ang pop-ups para ma-print ang form.');
   w.document.open(); w.document.write(scBuildPrintHtml(s, logo)); w.document.close();
-  var go = function () { try { var pg = w.document.getElementById('pg'), maxH = SC_PAPER.h * 96 / 25.4 - 2; if (pg && pg.scrollHeight > maxH) pg.style.zoom = Math.max(maxH / pg.scrollHeight, 0.6); w.focus(); w.print(); } catch (e) {} };
+  var go = function () { try { var pg = w.document.getElementById('pg'), maxH = SC_PAPER.h / 2 * 96 / 25.4 - 4; if (pg && pg.scrollHeight > maxH) pg.style.zoom = Math.max(maxH / pg.scrollHeight, 0.6); w.focus(); w.print(); } catch (e) {} };
   var img = w.document.querySelector('img');
   if (img && !img.complete) { img.onload = go; img.onerror = go; setTimeout(go, 2500); } else { setTimeout(go, 250); }
 }
