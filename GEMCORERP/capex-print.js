@@ -51,7 +51,7 @@ function cxpCss() {
   '.cx table.sig{width:100%;border-collapse:collapse;table-layout:fixed;margin-top:4mm;border:1px solid #000}' +
   '.cx table.sig th{background:#0b5cab;color:#fff;font-size:10pt;font-weight:700;padding:1.2mm;border:1px solid #fff;line-height:1.15}' +
   '.cx table.sig td{border:1px solid #000;font-size:7.5pt;text-align:center;padding:.6mm}.cx table.sig td.s{height:13mm;vertical-align:bottom;font-size:9pt;font-weight:600}' +
-  '.cx table.sig td.s img.sg{display:block;margin:0 auto -1.5mm;max-height:10.5mm;max-width:92%;object-fit:contain}' +
+  '.cx table.sig td.s img.sg{display:block;margin:0 auto -1.5mm;max-height:11mm;max-width:92%;object-fit:contain;filter:contrast(1.6) brightness(.55) drop-shadow(0 0 .35px #000)}' +
   '.cx .foot{font-family:Arial,sans-serif;font-size:8pt;margin-top:3mm}' +
   /* ---------- ACCOUNTABILITY ---------- */
   '.ac{border:1.4px solid #000;padding:2.2mm 3.5mm 2mm;font-size:9.5pt;background:#fff}' +
