@@ -98,10 +98,11 @@
           var faPatch = _getCurrentPage() === 'fixed-assets.html' && m === 'PATCH' && /\/rest\/v1\/erp_items\?/.test(url);
           // E-PRF: Procurement (read-only role) may ACKNOWLEDGE an emergency PRF — PATCH on prf_documents with the two ack fields only
           var _body = (init && typeof init.body === 'string') ? init.body : '';
+          var plantCm = (m === 'POST' || m === 'DELETE') && /\/rest\/v1\/erp_plant_comments/.test(url);
           var eprfAck = m === 'PATCH' && /\/rest\/v1\/prf_documents\?id=eq\./.test(url) && /^\{\s*"emergency_ack_by"\s*:\s*"[^"]*"\s*,\s*"emergency_ack_at"\s*:\s*"[^"]*"\s*\}$/.test(_body);
           // TICKETS: any role may file a ticket and comment (POST only). Status changes (PATCH) are Dev-only and Dev is never read-only on tickets.html.
           var ticketPost = m === 'POST' && /\/rest\/v1\/erp_ticket(s|_comments)(\?|$)/.test(url);
-          if (m !== 'GET' && m !== 'HEAD' && m !== 'OPTIONS' && url.indexOf('/rest/v1/') !== -1 && !SAFE.test(url) && !scrapAr && !capexPatch && !faPatch && !eprfAck && !ticketPost) {
+          if (m !== 'GET' && m !== 'HEAD' && m !== 'OPTIONS' && url.indexOf('/rest/v1/') !== -1 && !SAFE.test(url) && !scrapAr && !capexPatch && !faPatch && !eprfAck && !plantCm && !ticketPost) {
             console.warn('[ERP Guard] Read-only role blocked ' + m + ' ' + url);
             _viewOnlyToast(role);
             return Promise.resolve(new Response(JSON.stringify({ error: 'Read-only access' }), { status: 403, headers: { 'Content-Type': 'application/json' } }));

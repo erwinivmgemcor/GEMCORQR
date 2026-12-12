@@ -27,6 +27,8 @@
 <script defer src="erp-nav.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script defer src="plant-monitor.js"></script>
+<script defer src="plant-monitor-edit.js"></script>
+<script defer src="plant-monitor-flow.js"></script>
 <script defer src="notif-alerts.js"></script>
 <script defer src="notifications.js"></script>
 <script defer src="js/update.js"></script>
@@ -110,7 +112,7 @@
           <div class="pm-kpi-h">UNDELIVERED SOF</div>
           <div class="pm-uhead"><span></span><span>SOFs</span><span>AMOUNT</span><span>%</span></div>
           <div id="pmUndelRows"></div>
-          <div class="pm-urow pm-utotal"><span class="pm-udot" style="background:transparent"></span><span class="pm-uname">TOTAL</span><span class="pm-ucnt" id="pmUndelTotCnt"></span><span class="pm-uamt" id="pmUndelTotAmt"></span><span class="pm-upct" id="pmUndelTotPct"></span></div>
+          <div class="pm-urow pm-utotal"><span class="pm-udot" style="background:transparent"></span><span class="pm-uname">TOTAL</span><span class="pm-ucnt" id="pmUndelTotCnt" title="Distinct SOFs not yet fully delivered (one SOF can sit in more than one stage)"></span><span class="pm-uamt" id="pmUndelTotAmt"></span><span class="pm-upct" id="pmUndelTotPct"></span></div>
         </div>
         <div class="pm-kpi">
           <div class="pm-kpi-h">AGING (days)</div>
@@ -158,6 +160,15 @@
       </div>
     </section>
 
+    <!-- ============ WHO'S UP NEXT + LIVE ACTIVITY ============ -->
+    <div class="pmf-dash">
+      <div class="erp-card pmq" id="pmQueue" style="display:none"></div>
+      <div class="erp-card pml" id="pmLive" style="display:none">
+        <div class="pml-h"><div><i class="bi bi-broadcast me-2"></i><strong>Live activity</strong><span class="pmf-live ms-2"><i></i>live</span></div><small class="text-muted" id="pmLiveStamp"></small></div>
+        <div id="pmLiveBody" class="pml-body"></div>
+      </div>
+    </div>
+
     <!-- ============ NEEDS UPDATE ============ -->
     <div class="erp-card pm-checks">
       <div class="pm-checks-h"><div><i class="bi bi-clipboard2-check me-2"></i><strong>Needs update</strong>
@@ -190,15 +201,16 @@
         <div><i class="bi bi-list-ul me-2"></i><strong>Plant lines</strong>
           <span class="erp-table-subtitle">Click a line to see every department's progress</span></div>
         <div class="pm-dotlegend" title="Left to right: Program, Machineries, Fabrication, Busbarring, Powder Coating, Final Assembly, Wiring, QC, Delivery">
-          <span class="pm-dot on"></span> finished <span class="pm-dot part"></span> remarks only <span class="pm-dot"></span> no record
+          <span class="pm-dot on"></span> done <span class="pm-dot part"></span> in progress <span class="pm-dot"></span> pending <span class="pm-dot na"></span> not included
           <span class="pm-dim">&bull; Program &rarr; Wiring &bull; QC &bull; Delivery</span></div>
         <span class="erp-badge" id="pmListCount">0 lines</span>
       </div>
+      <div class="pm-bulkbar" id="pmBulkBar" style="display:none"></div>
       <div class="erp-table-wrap">
         <table class="erp-table pm-table">
           <thead>
             <tr>
-              <th>SOF / JO</th>
+              <th><input type="checkbox" class="pm-rowsel" id="pmSelPage" title="Select all lines on this page" onchange="pmSelPage(this.checked)" style="display:none">SOF / JO</th>
               <th>Client / Project</th>
               <th>Item</th>
               <th>Received &rarr; Committed</th>
@@ -238,6 +250,28 @@
       <div class="modal-footer">
         <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
         <button type="button" class="btn btn-primary" id="pmImpGo" disabled onclick="pmDoImport()"><i class="bi bi-check2 me-1"></i>Import</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- BULK UPDATE MODAL -->
+<div class="modal fade" id="pmBulkModal" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi bi-pencil-square me-2"></i>Update <span id="pmBulkCount">0</span> selected lines</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <label class="form-label small fw-bold">Department</label>
+        <select class="form-select form-select-sm mb-3" id="pmBulkSec" onchange="pmBulkFields()"></select>
+        <div class="pm-edit-grid" id="pmBulkFields"></div>
+        <div class="small text-muted mt-3" id="pmBulkNote"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary" id="pmBulkGo" onclick="pmBulkSave()"><i class="bi bi-check2 me-1"></i>Apply to selected</button>
       </div>
     </div>
   </div>

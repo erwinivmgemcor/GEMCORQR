@@ -35,7 +35,7 @@ if (ERP_USE_LEGACY_KEY) {
   });
 }
 
-const ERP_APP_VERSION = '1.4.1';
+const ERP_APP_VERSION = '1.4.2';
 const ERP_CACHE_TTL = {
   STOCK_SUMMARY:  60 * 1000,       // 1 min
   ALL_ITEMS:      5 * 60 * 1000,   // 5 min

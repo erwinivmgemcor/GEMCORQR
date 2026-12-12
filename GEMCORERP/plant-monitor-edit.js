@@ -17,26 +17,26 @@ var PM_EDIT_ROLES = {
 var PM_SECTIONS = {
   plan: { label: 'Planning / dates', grp: 'planning', fields: [
     { c: 'date_committed', t: 'date', l: 'Date committed' }, { c: 'requested_delivery', t: 'date', l: 'Requested delivery' }, { c: 'hold_date', t: 'date', l: 'Hold (date proceed)' } ] },
-  prog: { label: 'Program', grp: 'production', fields: [
+  prog: { label: 'Program', grp: 'production', fields: [ { c: 'st_prog', t: 'state', l: 'Status' },
     { c: 'prog_received', t: 'date', l: 'SD received' }, { c: 'prog_deadline', t: 'date', l: 'Program deadline' }, { c: 'prog_finished', t: 'date', l: 'Date finished', fin: 1 },
     { c: 'designation', t: 'txt', l: 'Machine / designation' }, { c: 'eng_remarks', t: 'txt', l: 'Remarks' } ] },
-  mach: { label: 'Machineries', grp: 'production', fields: [
+  mach: { label: 'Machineries', grp: 'production', fields: [ { c: 'st_mach', t: 'state', l: 'Status' },
     { c: 'mach_finished', t: 'date', l: 'Date finished', fin: 1 }, { c: 'mach_remarks', t: 'txt', l: 'Remarks' } ] },
-  fab: { label: 'Fabrication', grp: 'production', fields: [
+  fab: { label: 'Fabrication', grp: 'production', fields: [ { c: 'st_fab', t: 'state', l: 'Status' },
     { c: 'fab_finished', t: 'date', l: 'Date finished', fin: 1 }, { c: 'fab_remarks', t: 'txt', l: 'Remarks' } ] },
-  bus: { label: 'Busbarring', grp: 'production', fields: [
+  bus: { label: 'Busbarring', grp: 'production', fields: [ { c: 'st_bus', t: 'state', l: 'Status' },
     { c: 'bus_finished', t: 'date', l: 'Date finished', fin: 1 }, { c: 'bus_remarks', t: 'txt', l: 'Remarks' }, { c: 'comp_remarks', t: 'txt', l: 'Components remarks' } ] },
-  pc: { label: 'Powder Coating', grp: 'production', fields: [
+  pc: { label: 'Powder Coating', grp: 'production', fields: [ { c: 'st_pc', t: 'state', l: 'Status' },
     { c: 'pc_finished', t: 'date', l: 'Date finished', fin: 1 }, { c: 'pc_remarks', t: 'txt', l: 'Remarks' } ] },
-  fa: { label: 'Final Assembly', grp: 'production', fields: [
+  fa: { label: 'Final Assembly', grp: 'production', fields: [ { c: 'st_fa', t: 'state', l: 'Status' },
     { c: 'fa_finished', t: 'date', l: 'Date finished', fin: 1 }, { c: 'fa_remarks', t: 'txt', l: 'Remarks' } ] },
-  wir: { label: 'Wiring', grp: 'production', fields: [
+  wir: { label: 'Wiring', grp: 'production', fields: [ { c: 'st_wir', t: 'state', l: 'Status' },
     { c: 'wir_finished', t: 'date', l: 'Date finished', fin: 1 }, { c: 'wir_remarks', t: 'txt', l: 'Remarks' } ] },
-  qc: { label: 'Quality Control', grp: 'production', fields: [
+  qc: { label: 'Quality Control', grp: 'production', fields: [ { c: 'st_qc', t: 'state', l: 'Status' },
     { c: 'qc_status', t: 'txt', l: 'QC status', list: ['PASSED', 'DONE', 'NO TRANSFER FROM PRODUCTION', 'ON HOLD', 'FAILED'] } ] },
-  done: { label: 'Completion (FGTS)', grp: 'production', fields: [
+  done: { label: 'Completion (FGTS)', grp: 'production', fields: [ { c: 'st_done', t: 'state', l: 'Status' },
     { c: 'completion_date', t: 'date', l: 'Date of completion', fin: 1, clears: 'completion_note' }, { c: 'fgts_no', t: 'txt', l: 'FGTS#' } ] },
-  logi: { label: 'Logistics / Delivery', grp: 'logistics', fields: [
+  logi: { label: 'Logistics / Delivery', grp: 'logistics', fields: [ { c: 'st_logi', t: 'state', l: 'Status' },
     { c: 'logistics_received', t: 'date', l: 'Received (logistics)' }, { c: 'dr_no', t: 'txt', l: 'DR# / Invoice#' },
     { c: 'logistics_remarks', t: 'sel', l: 'Delivery status', opts: ['', 'SERVED', 'PARTIAL', 'UNSERVED'] },
     { c: 'delivered_date', t: 'date', l: 'Date delivered', fin: 1, clears: 'delivered_note' } ] }
@@ -71,6 +71,10 @@ function pmBuildPatch(sec, vals, lines) {
     var f = sec.fields[i];
     if (!(f.c in vals)) continue;
     var v = String(vals[f.c] == null ? '' : vals[f.c]).trim();
+    if (f.t === 'state') {
+      if (v && ['NA', 'PENDING', 'WIP', 'DONE'].indexOf(v) === -1) return { error: 'Invalid status.' };
+      patch[f.c] = v || null; continue;
+    }
     if (f.t === 'date') {
       if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) return { error: f.l + ': invalid date.' };
       if (v && f.fin && pmDayNum(v) > todayN) return { error: f.l + ' cannot be in the future (today is ' + pmFmtDate(today, true) + ').' };
@@ -81,6 +85,40 @@ function pmBuildPatch(sec, vals, lines) {
       }
       patch[f.c] = v || null;
     } else patch[f.c] = v || null;
+  }
+  // ── status ng department: awtomatikong kasabay na pagbabago (petsa / QC status / delivery)
+  var secId = null; for (var sid in PM_SECTIONS) if (PM_SECTIONS[sid] === sec) secId = sid;
+  var stF = sec.fields.filter(function (f) { return f.t === 'state'; })[0];
+  if (stF) {
+    var haveCols = lines.length && (stF.c in lines[0]);
+    if (!haveCols) { delete patch[stF.c]; }
+    else {
+      var finF = sec.fields.filter(function (f) { return f.fin; })[0], st = patch[stF.c] || null;
+      var touched = function (c) { return c in patch; };
+      var noneHas = function (c) { return lines.every(function (l) { return !l[c]; }); };
+      var anyHas = function (c) { return lines.some(function (l) { return !!l[c]; }); };
+      if ((secId === 'done' || secId === 'logi') && st === 'NA') return { error: 'This step cannot be "Not included".' };
+      if (finF && touched(finF.c)) {                        // petsa ang binago → sundin ang petsa
+        if (patch[finF.c]) patch[stF.c] = 'DONE'; else if (!st) patch[stF.c] = 'PENDING';
+      } else if (st && finF && secId !== 'logi') {          // status lang ang binago
+        if (st === 'DONE') { if (noneHas(finF.c)) patch[finF.c] = today; }
+        else if (anyHas(finF.c)) patch[finF.c] = null;
+      }
+      if (secId === 'qc') {
+        if (st && !touched('qc_status')) patch.qc_status = st === 'DONE' ? 'PASSED' : st === 'WIP' ? 'ONGOING' : st === 'NA' ? 'CANCELLED' : null;
+        else if (!st && touched('qc_status')) patch[stF.c] = null;
+      }
+      if (secId === 'logi') {
+        var hasD = touched('delivered_date');
+        if (st && !hasD && !touched('logistics_remarks')) {
+          if (st === 'DONE') { if (noneHas('delivered_date')) patch.delivered_date = today; patch.logistics_remarks = 'SERVED'; }
+          else { if (anyHas('delivered_date')) patch.delivered_date = null; patch.logistics_remarks = st === 'WIP' ? 'PARTIAL' : 'UNSERVED'; }
+        } else if (!st && (hasD || touched('logistics_remarks'))) {
+          if (!hasD || !patch.delivered_date) { if (!touched(stF.c)) patch[stF.c] = null; }
+          if (hasD && patch.delivered_date) patch[stF.c] = 'DONE';
+        }
+      }
+    }
   }
   // delivery rules
   if (sec === PM_SECTIONS.logi) {
@@ -111,11 +149,11 @@ async function pmApplyPatch(lines, patch, secId) {
     var res = await fetch(erpUrl('erp_plant_lines') + '?' + filter, { method: 'PATCH', headers: erpHeaders({ 'Prefer': 'return=representation' }), body: JSON.stringify(body) });
     if (!res.ok) {
       var t = await res.text();
-      throw new Error(/app_updated_at|PGRST204|column/i.test(t) ? 'The database needs the new columns — run the updated plant-monitor-table.sql in Supabase first.' : 'Save failed (' + res.status + '): ' + t.slice(0, 200));
+      throw new Error(/app_updated_at|PGRST204|column/i.test(t) ? /st_[a-z]+/.test(t) ? 'The status buttons need a one-time database update \u2014 run plant-monitor-flow.sql in Supabase first.' : 'The database needs the new columns \u2014 run the updated plant-monitor-table.sql in Supabase first.' : 'Save failed (' + res.status + '): ' + t.slice(0, 200));
     }
     var back = await res.json();
     if (!back.length) throw new Error('These lines no longer exist (they may have been removed by an import). Refresh the page.');
-    back.forEach(function (row) { var l = byKey[row.line_key]; if (l) { for (var c in patch) { if (String(l[c] == null ? '' : l[c]) !== String(row[c] == null ? '' : row[c])) logRows.push({ line_key: l.line_key, sof_no: l.sof_no, jo_no: l.jo_no, dept: secId, field: c, old_value: l[c] == null ? null : String(l[c]), new_value: row[c] == null ? null : String(row[c]), changed_by: by, changed_role: role, changed_at: nowIso }); } for (var c2 in row) l[c2] = row[c2]; } });
+    back.forEach(function (row) { var l = byKey[row.line_key]; if (l) { for (var c in patch) { if (String(l[c] == null ? '' : l[c]) !== String(row[c] == null ? '' : row[c])) logRows.push({ line_key: l.line_key, sof_no: l.sof_no, jo_no: l.jo_no, dept: secId, field: c, old_value: l[c] == null ? null : String(l[c]), new_value: row[c] == null ? null : String(row[c]), changed_by: by, changed_role: role, changed_at: nowIso }); } for (var c2 in row) l[c2] = row[c2]; l._st = null; } });
     done += back.length;
   }
   if (logRows.length) {
@@ -135,8 +173,18 @@ function pmAfterSave(openKey) {
 }
 
 // ───────────── ISANG LINE ─────────────
+function pmFieldsOf(sec) {   // itago ang Status field kung wala pa ang st_ columns sa database
+  var has = PM.lines.length && ('st_prog' in PM.lines[0]);
+  return sec.fields.filter(function (f) { return f.t !== 'state' || has; });
+}
 function pmEditInput(f, val, pre) {
   var id = (pre || 'pmE_') + f.c, v = val == null ? '' : String(val);
+  if (f.t === 'state') {
+    var os = [['PENDING', 'Pending'], ['WIP', 'In progress'], ['DONE', 'Done']];
+    if (f.c !== 'st_done' && f.c !== 'st_logi') os.push(['NA', 'Not included']);
+    return '<select class="form-select form-select-sm" id="' + id + '">' + (pre === 'pmB_' ? '<option value="">\u2014 leave as is \u2014</option>' : '') +
+      os.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === v ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>';
+  }
   if (f.t === 'date') return '<input type="date" class="form-control form-control-sm" id="' + id + '" value="' + pmEsc(pmIsoDate(v)) + '"' + (f.fin ? ' max="' + pmTodayIso() + '"' : '') + '>';
   if (f.t === 'sel') {
     var opts = f.opts.slice(); if (v && opts.indexOf(v.toUpperCase()) === -1) opts.push(v);
@@ -146,11 +194,13 @@ function pmEditInput(f, val, pre) {
     (f.list ? '<datalist id="' + id + '_l">' + f.list.map(function (o) { return '<option value="' + pmEsc(o) + '">'; }).join('') + '</datalist>' : '');
 }
 function pmEditOpen(secId, encKey) {
-  var l = pmFindLine(decodeURIComponent(encKey)), sec = PM_SECTIONS[secId], host = document.getElementById('pmEditHost');
+  var l = pmFindLine(decodeURIComponent(encKey)), sec = PM_SECTIONS[secId], host = document.getElementById('pmf-form-' + secId) || document.getElementById('pmEditHost');
   if (!l || !sec || !host || !pmCanEdit(secId)) return;
-  host.innerHTML = '<div class="pm-edit"><div class="pm-edit-h"><b><i class="bi bi-pencil-square me-1"></i>Update — ' + pmEsc(sec.label) + '</b>' +
+  pmEditClose();
+  var eff = typeof pmfStates === 'function' ? pmfStates(l)[secId] : null;
+  host.innerHTML = '<div class="pm-edit"><div class="pm-edit-h"><b><i class="bi bi-pencil-square me-1"></i>Update \u2014 ' + pmEsc(sec.label) + '</b>' +
     '<span class="pm-dim small ms-2">leave a box empty to clear it</span></div><div class="pm-edit-grid">' +
-    sec.fields.map(function (f) { return '<label><span>' + pmEsc(f.l) + '</span>' + pmEditInput(f, l[f.c]) + '</label>'; }).join('') + '</div>' +
+    pmFieldsOf(sec).map(function (f) { return '<label><span>' + pmEsc(f.l) + '</span>' + pmEditInput(f, f.t === 'state' ? (eff ? eff.s : 'PENDING') : l[f.c]) + '</label>'; }).join('') + '</div>' +
     '<div class="pm-edit-act"><button class="btn btn-sm btn-primary" id="pmEditSave" onclick="pmEditSave(\'' + secId + '\',\'' + encKey + '\')"><i class="bi bi-check2 me-1"></i>Save</button> ' +
     '<button class="btn btn-sm btn-outline-secondary" onclick="pmEditClose()">Cancel</button>' +
     (sec.fields.some(function (f) { return f.fin; }) && secId !== 'logi' && secId !== 'done' ? ' <button class="btn btn-sm btn-outline-success ms-2" onclick="pmEditToday(\'' + secId + '\')" title="Set the finished date to today"><i class="bi bi-calendar-check me-1"></i>Finished today</button>' : '') +
@@ -158,10 +208,10 @@ function pmEditOpen(secId, encKey) {
   host.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 function pmEditToday(secId) { PM_SECTIONS[secId].fields.forEach(function (f) { if (f.fin) { var e = document.getElementById(pmFieldId(f.c)); if (e) e.value = pmTodayIso(); } }); }
-function pmEditClose() { var h = document.getElementById('pmEditHost'); if (h) h.innerHTML = ''; }
+function pmEditClose() { var h = document.getElementById('pmEditHost'); if (h) h.innerHTML = ''; document.querySelectorAll('.pmf-form').forEach(function (e) { e.innerHTML = ''; }); }
 async function pmEditSave(secId, encKey) {
   var l = pmFindLine(decodeURIComponent(encKey)), sec = PM_SECTIONS[secId]; if (!l || !pmCanEdit(secId)) return;
-  var vals = {}; sec.fields.forEach(function (f) { var e = document.getElementById(pmFieldId(f.c)); if (!e) return; var cur = f.t === 'date' ? pmIsoDate(l[f.c]) : String(l[f.c] == null ? '' : l[f.c]); if (String(e.value).trim() !== cur.trim()) vals[f.c] = e.value; });
+  var vals = {}; sec.fields.forEach(function (f) { var e = document.getElementById(pmFieldId(f.c)); if (!e) return; var cur = f.t === 'date' ? pmIsoDate(l[f.c]) : f.t === 'state' ? (typeof pmfStates === 'function' ? pmfStates(l)[secId].s : '') : String(l[f.c] == null ? '' : l[f.c]); if (String(e.value).trim() !== cur.trim()) vals[f.c] = e.value; });
   if (!Object.keys(vals).length) { erpShowToast('No changes to save.', 'info'); return; }
   var b = pmBuildPatch(sec, vals, [l]);
   if (b.error) { erpShowToast(b.error, 'warning'); return; }
@@ -190,7 +240,7 @@ async function pmLoadHistory(key) {
     var rows = await res.json();
     if (!rows.length) { host.innerHTML = '<div class="pm-dim small mt-3"><i class="bi bi-clock-history me-1"></i>No updates made in the system yet.</div>'; return; }
     var lbl = function (c) { for (var s in PM_SECTIONS) for (var i = 0; i < PM_SECTIONS[s].fields.length; i++) if (PM_SECTIONS[s].fields[i].c === c) return PM_SECTIONS[s].label + ' • ' + PM_SECTIONS[s].fields[i].l; return c === 'sheet_status' ? 'Status' : c; };
-    var show = function (c, v) { return v == null || v === '' ? '<span class="pm-dim">—</span>' : pmEsc(/^\d{4}-\d{2}-\d{2}$/.test(v) ? pmFmtDate(v, true) : v); };
+    var show = function (c, v) { return v == null || v === '' ? '<span class="pm-dim">—</span>' : pmEsc(/^\d{4}-\d{2}-\d{2}$/.test(v) ? pmFmtDate(v, true) : (/^st_/.test(c) && typeof PMF_STATE !== 'undefined' && PMF_STATE[v] ? PMF_STATE[v].label : v)); };
     host.innerHTML = '<h6 class="mt-3 mb-2"><i class="bi bi-clock-history me-1"></i>Update history</h6><div class="erp-table-wrap"><table class="erp-table pm-tl"><tbody>' + rows.map(function (r) {
       return '<tr><td class="pm-nowrap pm-dim">' + pmEsc(new Date(r.changed_at).toLocaleString('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) + '</td><td class="pm-nowrap"><b>' + pmEsc(r.changed_by || '—') + '</b></td><td>' + pmEsc(lbl(r.field)) + '</td><td>' + show(r.field, r.old_value) + ' → <b>' + show(r.field, r.new_value) + '</b></td></tr>';
     }).join('') + '</tbody></table></div>';
@@ -229,7 +279,7 @@ function pmBulkOpen() {
 }
 function pmBulkFields() {
   var sec = PM_SECTIONS[document.getElementById('pmBulkSec').value];
-  document.getElementById('pmBulkFields').innerHTML = sec.fields.map(function (f) { return '<label><span>' + pmEsc(f.l) + '</span>' + pmEditInput(f, '', 'pmB_') + '</label>'; }).join('');
+  document.getElementById('pmBulkFields').innerHTML = pmFieldsOf(sec).map(function (f) { return '<label><span>' + pmEsc(f.l) + '</span>' + pmEditInput(f, '', 'pmB_') + '</label>'; }).join('');
   if (sec.fields.some(function (f) { return f.fin; }) && document.getElementById('pmBulkSec').value !== 'logi' && document.getElementById('pmBulkSec').value !== 'done')
     document.getElementById('pmBulkFields').insertAdjacentHTML('beforeend', '<div><button class="btn btn-sm btn-outline-success" type="button" onclick="pmBulkToday()">Finished today</button></div>');
   document.getElementById('pmBulkNote').textContent = 'Only the boxes you fill in are applied to every selected line. Empty boxes are left as they are.';
