@@ -10,7 +10,7 @@ var CX_REQ = 'erp_capex_requests', CX_RL = 'erp_capex_lines', CX_ACC = 'erp_acco
 var CX_EDIT_ROLES = ['warehouse'];
 var CX_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'FOR PROCUREMENT', 'ORDERED', 'DELIVERED', 'SERVED', 'CANCELLED'];
 var CX_SET = 'erp_capex_settings';
-// Approval chain — each approver signs the HARD COPY first, then presses Approve here. Fixed order. Procurement is not part of it.
+// Approval chain — each approver e-signs on screen (signature pad) when approving. PAPERLESS. Fixed order. Procurement is not part of it.
 var CX_STAGES = [
   { k: 'DEPT',  label: 'Department Manager', form: 'Checked By', at: 'dept_approved_at', by: 'dept_approved_by', name: 'checked_by', sig: 'dept_signature' },
   { k: 'ASSET', label: 'Asset Manager',      form: 'Noted By',   at: 'am_approved_at',   by: 'am_approved_by',   name: 'noted_by', sig: 'am_signature' },
@@ -215,7 +215,7 @@ function cxAutoStatus(r, lines) {
   if (ls.some(function (l) { return cxNorm(l.po_no) || cxNorm(l.prf_no); })) return 'FOR PROCUREMENT';
   return 'APPROVED';
 }
-// Approver decision (one stage). Approve = the approver already signed the HARD COPY; the system only records it.
+// Approver decision (one stage). Approve = the approver draws his e-signature; it is saved and printed on the form.
 async function cxDecide(decision, id) {
   var r = id ? CX.reqs.filter(function (x) { return Number(x.id) === Number(id); })[0] : CX.editReq;
   if (!r) return;
@@ -408,7 +408,7 @@ function cxChips(lines, key) {
 function cxWaitChip(r) {
   var s = cxCurStage(r); if (!s) return '';
   var n = cxApprNames(r, s);
-  return '<div class="small text-muted mt-1" title="Naghihintay ng pirma at approval">⏳ ' + cxEsc(cxStageDef(s).label) + (n ? ' · ' + cxEsc(n) : '') + '</div>';
+  return '<div class="small text-muted mt-1" title="Naghihintay ng e-signature at approval">⏳ ' + cxEsc(cxStageDef(s).label) + (n ? ' · ' + cxEsc(n) : '') + '</div>';
 }
 function cxRecvChip(r) {
   if (['DELIVERED', 'SERVED', 'REJECTED', 'PENDING'].indexOf(r.status) !== -1) return '';
@@ -535,7 +535,7 @@ function cxChainHtml(r) {
 function cxApplyReqPerms(r) {
   var wh = cxCanEdit(), mine = !!r && cxIsMine(r);
   var started = !!(r && (r.dept_approved_at || r.am_approved_at || r.top_approved_at)), pend = !!r && r.status === 'PENDING';
-  // once the first approver has signed, the content is frozen (the signed hard copy must match what is in the system)
+  // once the first approver has signed, the content is frozen (what was e-signed must not change afterwards)
   var form = (wh && !(pend && started) && !(r && r.status === 'REJECTED')) || (cxIsReqRole() && (!r || (mine && pend && !started)));
   var track = wh && !!r && ['PENDING', 'REJECTED'].indexOf(r.status) === -1;
   CX.perm = { form: form, proc: false, wh: wh, track: track };
@@ -550,14 +550,14 @@ function cxApplyReqPerms(r) {
   cxId('rqName').readOnly = !!(cxIsReqRole() && form); cxId('rqDept').readOnly = !!(cxIsReqRole() && form && !!cxNorm(localStorage.getItem('ivm_userDepartment') || ''));
   cxId('rqSaveBtn').style.display = (form || track || (wh && !!r)) ? '' : 'none';
   var can = !!r && cxCanApprove(r); cxId('rqApproveBox').style.display = can ? '' : 'none';
-  if (can) { var sd = cxStageDef(cxCurStage(r)); cxId('rqApproveBtn').innerHTML = '<i class="bi bi-check-circle"></i> Approve — ' + cxEsc(sd.label) + ' (napirmahan na)'; }
+  if (can) { var sd = cxStageDef(cxCurStage(r)); cxId('rqApproveBtn').innerHTML = '<i class="bi bi-check-circle"></i> Approve — ' + cxEsc(sd.label) + ' (with e-signature)'; }
   var info = cxId('rqApprInfo');
   if (!r) { info.style.display = 'none'; return; }
   var hint = '';
   if (r.status === 'PENDING') {
     var cur = cxCurStage(r), sd2 = cxStageDef(cur), n = cxApprNames(r, cur);
-    if (can) hint = '<div class="mt-2"><b>Ikaw ang susunod na approver.</b> Pirmahan muna ang hard copy, tapos pindutin ang <b>Approve</b> sa baba.</div>';
-    else if (mine) hint = '<div class="mt-2">I-print ang form, ipapirma kay <b>' + cxEsc(sd2.label) + (n ? ' (' + cxEsc(n) + ')' : '') + '</b>, at i-notify siya na may for sign. Siya ang mag-a-approve dito sa system pagkatapos pumirma.</div>';
+    if (can) hint = '<div class="mt-2"><b>Ikaw ang susunod na approver.</b> Basahin ang request, tapos pindutin ang <b>Approve</b> sa baba para pumirma sa screen. Kung may mali, i-<b>Reject</b> at isulat ang dahilan.</div>';
+    else if (mine) hint = '<div class="mt-2">Paperless ang approval: i-notify si <b>' + cxEsc(sd2.label) + (n ? ' (' + cxEsc(n) + ')' : '') + '</b> na may CAPEX request na naghihintay. Siya mismo ang pipirma sa screen at mag-a-approve dito sa system.</div>';
     else hint = '<div class="mt-2">Naghihintay ng pirma at approval ni <b>' + cxEsc(sd2.label) + (n ? ' (' + cxEsc(n) + ')' : '') + '</b>.</div>';
     if (!n && !cxIsAdmin()) hint += '<div class="mt-1 text-danger">Walang naka-set na ' + cxEsc(sd2.label) + (cur === 'DEPT' ? ' para sa department na "' + cxEsc(r.department || '—') + '"' : '') + '. Sabihan ang admin.</div>';
     info.className = 'alert alert-warning py-2 small'; info.innerHTML = cxChainHtml(r) + hint; info.style.display = '';
