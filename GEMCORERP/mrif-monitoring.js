@@ -216,12 +216,12 @@ async function mrifMonMergeCancelledInner(rows) {
     var its = itemsByDoc[d.doc_no] || [];
     if (!its.length) {
       // walang item — ipakita pa rin ang numero ng MRIF
-      extra.push(Object.assign({}, base, { line_no: null, item_code: '—', description: '(walang item)', requested_qty: 0, unit: '', remarks: d.remarks || '' }));
+      extra.push(Object.assign({}, base, { line_no: null, item_code: '—', description: '(walang item)', requested_qty: 0, unit: '', remarks: mrifCleanRemarks(d.remarks) }));
     } else {
       its.forEach(function(r) {
         extra.push(Object.assign({}, base, {
           line_no: r.line_no, item_code: r.item_code, description: r.description || '',
-          requested_qty: Number(r.requested_qty || 0), unit: r.unit || '', remarks: r.remarks || ''
+          requested_qty: Number(r.requested_qty || 0), unit: r.unit || '', remarks: mrifCleanRemarks(r.remarks)
         }));
       });
     }
@@ -941,6 +941,14 @@ function erpNum(n) {
   return Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
 }
 
+
+// Remarks na system-default lang ("PENDING", "SERVED"...) ay hindi ipinapakita — manual input lang ng user ang lalabas
+function mrifCleanRemarks(v) {
+  var s = String(v == null ? '' : v).trim(); if (!s) return '';
+  s = s.replace(/\s*\((SERVED|PENDING|PARTIAL|COMPLETE|COMPLETED|BALANCED)\)\s*/gi, ' ');
+  s = s.replace(/\b(SERVED|PENDING|PARTIAL|COMPLETE|COMPLETED|BALANCED)\b/gi, '');
+  return s.replace(/\s*\|\s*/g, ' ').replace(/\s{2,}/g, ' ').trim();
+}
 function truncate(str, max) {
   if (!str) return '';
   if (str.length <= max) return str;
