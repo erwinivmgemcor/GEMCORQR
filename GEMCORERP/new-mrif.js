@@ -551,7 +551,7 @@ async function submitMrif() {
       items: function(docId, docNo) {
         return validItems.map(function(it, idx) {
           return { document_id: docId, doc_no: docNo, line_no: idx + 1, item_code: it.code, description: it.description,
-                   requested_qty: it.qty, issued_qty: 0, unit: it.unit, remarks: it.remarks || 'PENDING', row_index: idx + 1 };
+                   requested_qty: it.qty, issued_qty: 0, unit: it.unit, remarks: it.remarks || '', row_index: idx + 1 };
         });
       }
     });
