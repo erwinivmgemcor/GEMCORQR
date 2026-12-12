@@ -99,6 +99,14 @@ async function mrifListLoad() {
 // ═══════════════════════════════════════════════════════════
 // KPI — Null-Safe (works on MRIF / MRR / MRS pages)
 // ═══════════════════════════════════════════════════════════
+// Remarks na system-default lang ("PENDING", "SERVED"...) ay hindi ipinapakita — manual input lang ng user ang lalabas
+function mrifCleanRemarks(v) {
+  var s = String(v == null ? '' : v).trim(); if (!s) return '';
+  s = s.replace(/\s*\((SERVED|PENDING|PARTIAL|COMPLETE|COMPLETED|BALANCED)\)\s*/gi, ' ');
+  s = s.replace(/\b(SERVED|PENDING|PARTIAL|COMPLETE|COMPLETED|BALANCED)\b/gi, '');
+  return s.replace(/\s*\|\s*/g, ' ').replace(/\s{2,}/g, ' ').trim();
+}
+
 function mrifListComputeKPIs() {
   var total = _mrifAllDocs.length;
   var pending = 0, completed = 0, partial = 0;
@@ -282,7 +290,7 @@ async function mrifListView(docNo) {
         '<td>' + (it.expectedQty || 0) + '</td>' +
         '<td>' + (it.issuedQty || 0) + '</td>' +
         '<td>' + erpEsc(it.unit) + '</td>' +
-        '<td>' + erpEsc(it.remarks) + '</td>' +
+        '<td>' + erpEsc(mrifCleanRemarks(it.remarks)) + '</td>' +
         '</tr>';
     });
     html += '</tbody></table></div>';
