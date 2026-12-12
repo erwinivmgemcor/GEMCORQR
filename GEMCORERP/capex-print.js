@@ -51,6 +51,7 @@ function cxpCss() {
   '.cx table.sig{width:100%;border-collapse:collapse;table-layout:fixed;margin-top:4mm;border:1px solid #000}' +
   '.cx table.sig th{background:#0b5cab;color:#fff;font-size:10pt;font-weight:700;padding:1.2mm;border:1px solid #fff;line-height:1.15}' +
   '.cx table.sig td{border:1px solid #000;font-size:7.5pt;text-align:center;padding:.6mm}.cx table.sig td.s{height:13mm;vertical-align:bottom;font-size:9pt;font-weight:600}' +
+  '.cx table.sig td.s img.sg{display:block;margin:0 auto -1.5mm;max-height:10.5mm;max-width:92%;object-fit:contain}' +
   '.cx .foot{font-family:Arial,sans-serif;font-size:8pt;margin-top:3mm}' +
   /* ---------- ACCOUNTABILITY ---------- */
   '.ac{border:1.4px solid #000;padding:2.2mm 3.5mm 2mm;font-size:9.5pt;background:#fff}' +
@@ -66,6 +67,8 @@ function cxpCss() {
   '.ac .sg{display:grid;grid-template-columns:1fr 1fr 1fr;column-gap:6mm;margin-top:1.8mm;font-size:9.5pt}.ac .sg b{font-size:10pt}.ac .sg .nm{min-height:4.6mm;font-size:9.5pt}.ac .sg .sl{font-size:9pt;border-top:1px solid #000;margin-top:5mm;padding-top:.4mm}' +
   '.ac .ft{font-size:6.5pt;line-height:1.25;margin-top:1.2mm}';
 }
+
+function cxpSig(d) { return d && /^data:image\/(png|jpeg);base64,/.test(d) ? '<img class="sg" src="' + d + '" alt="">' : ''; }
 
 // ─────────────── CAPEX REQUISITION FORM (one A4 page worth of content) ───────────────
 function cxpCapexForm(r, lines, logo) {
@@ -96,7 +99,7 @@ function cxpCapexForm(r, lines, logo) {
       '<thead><tr><th>ITEM</th><th>DESCRIPTION</th><th>QTY</th><th>UNIT</th><th>REMARKS</th></tr></thead><tbody>' + body + '</tbody></table>' +
     '<div class="purpose"><span>Purpose:</span><span class="dot">' + cxpEsc(r.purpose || '') + '</span></div>' +
     '<table class="sig"><thead><tr><th>Requested by:</th><th>Checked By:<br>(Department Manager)</th><th>Noted by:<br>(Asset Manager)</th><th>Approved by<br>(Top Management)</th></tr></thead><tbody>' +
-      '<tr><td class="s">' + cxpEsc(r.requested_by || '') + '</td><td class="s">' + cxpEsc(r.checked_by || '') + '</td><td class="s">' + cxpEsc(r.noted_by || '') + '</td><td class="s">' + cxpEsc(r.approved_by || '') + '</td></tr>' +
+      '<tr><td class="s">' + cxpEsc(r.requested_by || '') + '</td><td class="s">' + cxpSig(r.dept_signature) + cxpEsc(r.checked_by || '') + '</td><td class="s">' + cxpSig(r.am_signature) + cxpEsc(r.noted_by || '') + '</td><td class="s">' + cxpSig(r.top_signature) + cxpEsc(r.approved_by || '') + '</td></tr>' +
       '<tr><td>Signature over printed name/date</td><td>Signature over printed name/date</td><td>Signature over printed name/date</td><td>Signature over printed name/date</td></tr></tbody></table>' +
     '<div class="foot">F-PUR-003b Rev. 0 03/01/22</div></div>';
 }

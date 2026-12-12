@@ -12,9 +12,9 @@ var CX_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'FOR PROCUREMENT', 'ORDERE
 var CX_SET = 'erp_capex_settings';
 // Approval chain — each approver signs the HARD COPY first, then presses Approve here. Fixed order. Procurement is not part of it.
 var CX_STAGES = [
-  { k: 'DEPT',  label: 'Department Manager', form: 'Checked By', at: 'dept_approved_at', by: 'dept_approved_by', name: 'checked_by' },
-  { k: 'ASSET', label: 'Asset Manager',      form: 'Noted By',   at: 'am_approved_at',   by: 'am_approved_by',   name: 'noted_by' },
-  { k: 'TOP',   label: 'Top Management',     form: 'Approved By', at: 'top_approved_at', by: 'top_approved_by',  name: 'approved_by' }
+  { k: 'DEPT',  label: 'Department Manager', form: 'Checked By', at: 'dept_approved_at', by: 'dept_approved_by', name: 'checked_by', sig: 'dept_signature' },
+  { k: 'ASSET', label: 'Asset Manager',      form: 'Noted By',   at: 'am_approved_at',   by: 'am_approved_by',   name: 'noted_by', sig: 'am_signature' },
+  { k: 'TOP',   label: 'Top Management',     form: 'Approved By', at: 'top_approved_at', by: 'top_approved_by',  name: 'approved_by', sig: 'top_signature' }
 ];
 var CX_REQ_TYPES = ['New', 'Replacement', 'Upgrade'];
 var CX_CAPEX_TYPES = ['Laptop', 'Desktop', 'Cellphone', 'Software', 'Printer', 'Office Furniture', 'Motor Vehicle', 'Others'];
@@ -131,11 +131,11 @@ async function cxHandleAssignParam() {
 }
 // ═══════════════ WORKFLOW: settings, approval, procurement, receiving ═══════════════
 async function cxProbeChain() {
-  try { await erpFetch(CX_REQ, 'select=dept_approved_at,department&limit=1'); CX.setupChain = false; }
+  try { await erpFetch(CX_REQ, 'select=dept_approved_at,department,dept_signature,am_signature,top_signature&limit=1'); CX.setupChain = false; }
   catch (e) {
     CX.setupChain = true;
     var b = cxId('cxSetup'); b.style.display = '';
-    b.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i><b>Setup needed</b> — Patakbuhin ang <code>capex-approval-chain.sql</code> sa Supabase SQL Editor (isang beses), tapos i-refresh. Hangga\'t hindi pa, hindi muna gagana ang approval.';
+    b.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i><b>Setup needed</b> — Patakbuhin ang <code>capex-approval-chain.sql</code> at <code>capex-signatures.sql</code> sa Supabase SQL Editor (isang beses), tapos i-refresh. Hangga\'t hindi pa, hindi muna gagana ang approval.';
   }
 }
 async function cxLoadSettings() {
@@ -223,26 +223,94 @@ async function cxDecide(decision, id) {
   if (!stage) return cxToast('Hindi na PENDING ang request na ito.');
   if (!cxCanApprove(r)) return cxToast('Hindi ikaw ang susunod na approver (' + cxStageDef(stage).label + ').');
   var st = cxStageDef(stage), ok = decision === 'APPROVED', who = cxNorm(CX.full) || CX.user;
-  if (ok && !confirm(st.label + ' — CRF ' + r.crf_no + ' (' + (r.requested_by || '') + ')\n\nNapirmahan mo na ba ang HARD COPY ng CAPEX form na ito?\n\nOK = oo, naka-pirma na. Itatala ng system na inaprubahan mo ito.\nCancel = hindi pa.')) return;
-  var note = prompt(ok ? 'Approve ' + r.crf_no + ' bilang ' + st.label + '.\nComment (optional):' : 'REJECT ' + r.crf_no + ' bilang ' + st.label + '.\nIsulat ang dahilan (kailangan):', '');
+  if (ok) return cxOpenSign(r, stage);   // APPROVE = pirma muna sa screen (e-signature), tapos saka mase-save
+  var note = prompt('REJECT ' + r.crf_no + ' bilang ' + st.label + '.\nIsulat ang dahilan (kailangan):', '');
   if (note === null) return;
-  if (!ok && !cxNorm(note)) return cxToast('Kailangan ng dahilan sa pag-reject.');
+  if (!cxNorm(note)) return cxToast('Kailangan ng dahilan sa pag-reject.');
+  return cxApplyDecision(r, stage, 'REJECTED', note, null);
+}
+// Aktwal na pag-save ng decision (approve na may pirma, o reject)
+async function cxApplyDecision(r, stage, decision, note, signature) {
+  var st = cxStageDef(stage), ok = decision === 'APPROVED', who = cxNorm(CX.full) || CX.user;
   var nowIso = new Date().toISOString(), body = { updated_at: nowIso };
   var filter = 'id=eq.' + r.id + '&status=eq.PENDING&' + st.at + '=is.null' + (stage === 'ASSET' ? '&dept_approved_at=not.is.null' : '') + (stage === 'TOP' ? '&am_approved_at=not.is.null' : '');
   if (ok) {
-    body[st.at] = nowIso; body[st.by] = who; body[st.name] = who;
+    body[st.at] = nowIso; body[st.by] = who; body[st.name] = who; if (signature) body[st.sig] = signature;
     if (stage === 'TOP') { body.status = 'APPROVED'; body.approved_at = nowIso; body.date_approved = cxToday(); body.approval_note = cxNorm(note) || null; }
   } else { body.status = 'REJECTED'; body.approved_at = nowIso; body.approval_note = cxNorm(note); body.rejected_stage = stage; }
   try {
     var rows = await erpFetch(CX_REQ, filter, { method: 'PATCH', body: body });
     if (!rows || !rows.length) { cxToast('May nauna nang nag-decide sa request na ito. Nire-refresh ko.'); await cxLoad(); return; }
-    try { await erpFetch('erp_capex_approvals', '', { method: 'POST', body: { request_id: r.id, crf_no: r.crf_no, stage: stage, decision: decision, by_user: CX.user || null, by_name: who, hardcopy_ok: ok, note: ((cxIsMine(r) ? '[approver is also the requester] ' : '') + cxNorm(note)).trim() || null } }); }
+    try { await erpFetch('erp_capex_approvals', '', { method: 'POST', body: { request_id: r.id, crf_no: r.crf_no, stage: stage, decision: decision, by_user: CX.user || null, by_name: who, hardcopy_ok: false, signature: signature || null, note: ((cxIsMine(r) ? '[approver is also the requester] ' : '') + cxNorm(note)).trim() || null } }); }
     catch (e) { console.warn('[CAPEX] approval log', e); cxToast('Na-save ang approval pero hindi nalagay sa log: ' + (e && e.message || e)); }
     try { bootstrap.Modal.getOrCreateInstance(cxId('cxReqModal')).hide(); } catch (e) {}
+    try { bootstrap.Modal.getOrCreateInstance(cxId('cxSignModal')).hide(); } catch (e) {}
     var nx = ok && stage !== 'TOP' ? CX_STAGES[CX_STAGES.indexOf(st) + 1] : null;
     cxToast(!ok ? 'Rejected' : stage === 'TOP' ? '✅ Fully approved — Warehouse na ang bahala sa PRF' : '✅ Na-approve — susunod: ' + nx.label + (cxApprNames(r, nx.k) ? ' (' + cxApprNames(r, nx.k) + ')' : ''));
     await cxLoad();
   } catch (e) { cxToast('Failed: ' + (e && e.message || e)); }
+}
+
+// ═══════════════ E-SIGNATURE PAD (paperless approval) ═══════════════
+var _sg = { r: null, stage: null, drawing: false, dirty: false, last: null, cv: null, ctx: null, busy: false };
+function cxSigKey() { return 'cx_sig_' + String(CX.user || '').toLowerCase(); }
+function cxOpenSign(r, stage) {
+  var st = cxStageDef(stage); _sg.r = r; _sg.stage = stage; _sg.busy = false;
+  cxId('sgTitle').textContent = 'Pirmahan — ' + st.label + ' (' + st.form + ')';
+  cxId('sgInfo').innerHTML = '<b>CRF ' + cxEsc(r.crf_no || '') + '</b> · ' + cxEsc(r.requested_by || '') + (r.purpose ? ' · ' + cxEsc(r.purpose) : '') + '<br><span class="text-muted">Pipirma ka bilang <b>' + cxEsc(cxNorm(CX.full) || CX.user) + '</b>.</span>';
+  cxId('sgNote').value = ''; cxId('sgAgree').checked = false; cxId('sgSave').checked = false;
+  var saved = ''; try { saved = localStorage.getItem(cxSigKey()) || ''; } catch (e) {}
+  cxId('sgUseSaved').style.display = saved ? '' : 'none';
+  var m = bootstrap.Modal.getOrCreateInstance(cxId('cxSignModal'));
+  cxId('cxSignModal').addEventListener('shown.bs.modal', function once() { cxId('cxSignModal').removeEventListener('shown.bs.modal', once); cxSigInit(); }, { once: true });
+  m.show();
+}
+function cxSigInit() {
+  var cv = cxId('sgCanvas'), box = cv.parentNode, dpr = Math.max(window.devicePixelRatio || 1, 1);
+  var w = box.clientWidth, h = Math.max(180, Math.round(w * 0.36));
+  cv.style.width = w + 'px'; cv.style.height = h + 'px'; cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  var ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.lineWidth = 2.4; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#0b1f4d';
+  _sg.cv = cv; _sg.ctx = ctx; _sg.dirty = false; _sg.drawing = false; _sg.last = null;
+  if (!cv._bound) {
+    cv._bound = true;
+    var pos = function (e) { var b = cv.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; };
+    cv.addEventListener('pointerdown', function (e) { e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (x) {} _sg.drawing = true; _sg.last = pos(e); _sg.ctx.beginPath(); _sg.ctx.arc(_sg.last.x, _sg.last.y, 1.1, 0, 6.3); _sg.ctx.fillStyle = '#0b1f4d'; _sg.ctx.fill(); _sg.dirty = true; cxId('sgHint').style.display = 'none'; });
+    cv.addEventListener('pointermove', function (e) { if (!_sg.drawing) return; e.preventDefault(); var p = pos(e), l = _sg.last; _sg.ctx.beginPath(); _sg.ctx.moveTo(l.x, l.y); _sg.ctx.lineTo(p.x, p.y); _sg.ctx.stroke(); _sg.last = p; });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (n) { cv.addEventListener(n, function () { _sg.drawing = false; }); });
+  }
+  cxId('sgHint').style.display = '';
+}
+function cxSigClear() { if (!_sg.cv) return; var c = _sg.cv; _sg.ctx.save(); _sg.ctx.setTransform(1, 0, 0, 1, 0, 0); _sg.ctx.clearRect(0, 0, c.width, c.height); _sg.ctx.restore(); _sg.dirty = false; cxId('sgHint').style.display = ''; }
+function cxSigUseSaved() {
+  var saved = ''; try { saved = localStorage.getItem(cxSigKey()) || ''; } catch (e) {} if (!saved) return;
+  var img = new Image(); img.onload = function () {
+    cxSigClear(); var cw = _sg.cv.clientWidth, ch = _sg.cv.clientHeight, k = Math.min(cw * 0.9 / img.width, ch * 0.9 / img.height);
+    _sg.ctx.drawImage(img, (cw - img.width * k) / 2, (ch - img.height * k) / 2, img.width * k, img.height * k); _sg.dirty = true; cxId('sgHint').style.display = 'none';
+  }; img.src = saved;
+}
+// crop to the ink, scale down (small file), return PNG data URL (transparent background)
+function cxSigExport() {
+  var c = _sg.cv, w = c.width, h = c.height, d = _sg.ctx.getImageData(0, 0, w, h).data, x0 = w, y0 = h, x1 = 0, y1 = 0, n = 0;
+  for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 20) { n++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (n < 40) return null;   // halos / dot lang
+  var pad = 6; x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(w - 1, x1 + pad); y1 = Math.min(h - 1, y1 + pad);
+  var cw = x1 - x0 + 1, chh = y1 - y0 + 1, k = Math.min(1, 480 / cw, 200 / chh), o = document.createElement('canvas');
+  o.width = Math.max(1, Math.round(cw * k)); o.height = Math.max(1, Math.round(chh * k));
+  o.getContext('2d').drawImage(c, x0, y0, cw, chh, 0, 0, o.width, o.height);
+  return o.toDataURL('image/png');
+}
+async function cxSigSubmit() {
+  if (_sg.busy || !_sg.r) return;
+  if (!_sg.dirty) return cxToast('Pumirma muna sa box.');
+  var sig = cxSigExport(); if (!sig) return cxToast('Masyadong maliit ang pirma — ulitin.');
+  if (!cxId('sgAgree').checked) return cxToast('I-check muna ang confirmation.');
+  if (!cxCanApprove(_sg.r)) return cxToast('Hindi ka na ang susunod na approver.');
+  _sg.busy = true; cxId('sgGo').disabled = true;
+  try {
+    if (cxId('sgSave').checked) { try { localStorage.setItem(cxSigKey(), sig); } catch (e) {} }
+    await cxApplyDecision(_sg.r, _sg.stage, 'APPROVED', cxId('sgNote').value, sig);
+  } finally { _sg.busy = false; cxId('sgGo').disabled = false; }
 }
 // Receiving: MRRs that carry the PO no. of a line. Their items are matched to the CAPEX lines (PO + description + qty) so a
 // partly delivered PO shows "3 of 5". Shown to everyone; written back by Warehouse.
@@ -461,7 +529,7 @@ function cxChainHtml(r) {
     var done = r[st.at], rej = r.status === 'REJECTED' && r.rejected_stage === st.k;
     var cls = rej ? 'rej' : done ? 'done' : st.k === cur ? 'cur' : 'wait', n = cxApprNames(r, st.k);
     var sub = done ? cxEsc(r[st.by] || '') + ' · ' + cxEsc(cxFmt(String(done).slice(0, 10))) : rej ? 'Rejected' : (n ? cxEsc(n) : '<i>(walang naka-set)</i>');
-    return '<div class="cx-step ' + cls + '"><i class="bi ' + (rej ? 'bi-x-circle-fill' : done ? 'bi-check-circle-fill' : 'bi-circle') + '"></i><b>' + st.label + '</b><span>' + sub + '</span></div>';
+    return '<div class="cx-step ' + cls + '"><i class="bi ' + (rej ? 'bi-x-circle-fill' : done ? 'bi-check-circle-fill' : 'bi-circle') + '"></i><b>' + st.label + '</b><span>' + sub + '</span>' + (done && r[st.sig] ? '<img class="cx-sigthumb" src="' + cxEsc(r[st.sig]) + '" alt="signature">' : '') + '</div>';
   }).join('') + '</div>';
 }
 function cxApplyReqPerms(r) {

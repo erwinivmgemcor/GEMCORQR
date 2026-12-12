@@ -185,11 +185,11 @@ function pmParseMaster(aoa) {
   var statusCol = -1, ad = heads.indexOf('actualdelivery');
   if (ad !== -1) {
     var cand = ad + 2, tot = 0, okc = 0;
-    for (var rr = hdr + 1; rr < aoa.length; rr++) {      // buong tab: ang CANCELLED ay kakaunti at nasa ibaba rin
+    for (var rr = hdr + 1; rr < Math.min(aoa.length, hdr + 400); rr++) {
       var cv = pmClean((aoa[rr] || [])[cand]); if (!cv) continue; tot++;
       if (/COMPLETED|ON PROCESS|CANCEL|REMOV|REW/i.test(cv)) okc++;
     }
-    if (tot >= 3 && okc / tot >= 0.8) statusCol = cand;
+    if (tot >= 5 && okc / tot >= 0.8) statusCol = cand;
   }
   if (statusCol === -1) notes.push('Hindi nahanap ang STATUS column (ON PROCESS / COMPLETED / CANCELLED). Ang CANCELLED ay huhulihin na lang mula sa Logistics/QC remarks.');
 
@@ -706,8 +706,6 @@ function pmRenderList() {
   pmText('pmListCount', pmNum(total) + ' line' + (total === 1 ? '' : 's'));
   document.getElementById('pmSort').value = PM.list.sort;
   if (!slice.length) { pmSet('pmBody', '<tr><td colspan="8" class="erp-empty">No lines match the current filters.</td></tr>'); pmSet('pmPager', ''); return; }
-  var canSel = typeof pmCanEditAny === 'function' && pmCanEditAny();
-  var hc = document.getElementById('pmSelPage'); if (hc) hc.style.display = canSel ? '' : 'none';
   pmSet('pmBody', slice.map(function (l) {
     var d = l._d, ageTxt = '\u2014';
     if (d.age !== null) ageTxt = d.stage === 'DELIVERED' ? '<span class="pm-dim" title="Days from SOF received to delivery">' + d.age + ' d cycle</span>' : '<b>' + d.age + ' d</b>';
@@ -717,7 +715,7 @@ function pmRenderList() {
     var flTitle = d.flags.map(function (f) { return pmCheckLabel(f); }).join('\n');
     var key = encodeURIComponent(l.line_key).replace(/'/g, '%27');
     return '<tr class="pm-row' + (d.cancelled ? ' pm-cancelled' : '') + '" onclick="pmOpenLine(\'' + key + '\')">' +
-      '<td>' + (canSel ? '<input type="checkbox" class="pm-rowsel" ' + (PM_SEL[l.line_key] ? 'checked ' : '') + 'onclick="event.stopPropagation()" onchange="pmSelToggle(\'' + key + '\', this.checked)">' : '') + '<b>' + pmEsc(l.sof_no || '\u2014') + '</b><div class="pm-sub">JO ' + pmEsc(l.jo_no) + '</div></td>' +
+      '<td><b>' + pmEsc(l.sof_no || '\u2014') + '</b><div class="pm-sub">JO ' + pmEsc(l.jo_no) + '</div></td>' +
       '<td class="pm-clip"><div>' + pmEsc(l._client || '\u2014') + '</div>' + (l._project ? '<div class="pm-sub">' + pmEsc(l._project) + '</div>' : '') + '</td>' +
       '<td class="pm-clip pm-item"><div><span class="pm-itno">#' + pmEsc(l.item_no || '\u2014') + '</span> ' + pmEsc(l.description || '') + '</div><div class="pm-sub">' + pmEsc((l.qty != null ? pmNum(l.qty) : '') + ' ' + (l.unit || '') + (l.profile ? ' \u2022 ' + l.profile : '')) + '</div></td>' +
       '<td class="pm-nowrap">' + pmFmtDate(l.sof_received, false) + '<div class="pm-sub" title="' + (d.commitFallback ? 'No committed date \u2014 using requested delivery' : 'Committed date') + '">\u2192 ' + (d.commit ? pmFmtDate(d.commit, false) + (d.commitFallback ? '*' : '') : '\u2014') + '</div></td>' +
@@ -726,7 +724,6 @@ function pmRenderList() {
       '<td class="pm-nowrap">' + ageTxt + '</td>' +
       '<td class="text-center">' + (fl.length ? '<span class="pm-flag" title="' + pmEsc(flTitle) + '"><i class="bi bi-exclamation-circle-fill"></i> ' + fl.length + '</span>' : '<span class="pm-dim">\u2014</span>') + '</td></tr>';
   }).join(''));
-  if (typeof pmRenderBulkBar === 'function') pmRenderBulkBar();
   pmSet('pmPager', '<div class="pm-pager-info">Showing ' + pmNum(from + 1) + '\u2013' + pmNum(Math.min(from + PM_PAGE, total)) + ' of ' + pmNum(total) + '</div>' +
     '<div class="pm-pager-btns"><button class="btn btn-sm btn-outline-secondary" ' + (PM.list.page <= 1 ? 'disabled' : '') + ' onclick="pmPage(-1)"><i class="bi bi-chevron-left"></i></button>' +
     '<span>Page ' + PM.list.page + ' / ' + pages + '</span>' +
@@ -766,37 +763,34 @@ function pmOpenLine(encKey) {
   var scTxt = Object.keys(sc).map(function (k) { return sc[k] + ' ' + PM_STAGES[k].short.toLowerCase(); }).join(', ');
 
   var tl = [];
-  tl.push(['SOF received', l.sof_received, 'start', l.sof_received ? '' : '', 'plan']);
+  tl.push(['SOF received', l.sof_received, 'start', l.sof_received ? '' : '']);
   var depRow = function (x, extra) {
     var fin = l[x.fin], rem = [l[x.rem], x.rem2 ? l[x.rem2] : null].filter(pmHas).join('\n');
-    tl.push([x.label, fin, fin ? 'done' : (rem ? 'part' : 'none'), (extra ? extra + '\n' : '') + rem, x.id]);
+    tl.push([x.label, fin, fin ? 'done' : (rem ? 'part' : 'none'), (extra ? extra + '\n' : '') + rem]);
   };
   depRow(PM_DEPTS[0], [l.prog_received ? 'SD received ' + pmFmtDate(l.prog_received) : '', l.prog_deadline ? 'deadline ' + pmFmtDate(l.prog_deadline) : '', l.designation ? 'machine: ' + l.designation : ''].filter(Boolean).join(' \u2022 '));
   for (var k = 1; k < PM_DEPTS.length; k++) depRow(PM_DEPTS[k], '');
   var qcOk = /PASS|^DONE/i.test(l.qc_status || '');
-  tl.push(['Quality Control', null, qcOk ? 'done' : (pmHas(l.qc_status) ? 'part' : 'none'), [l.qc_status, l.overall_finished ? 'Overall finished: ' + l.overall_finished : '', l.fgts_no ? 'FGTS#: ' + l.fgts_no : ''].filter(pmHas).join('\n'), 'qc']);
-  tl.push(['Completion', l.completion_date, l.completion_date ? 'done' : 'none', l.completion_note || '', 'done']);
-  tl.push(['Logistics / Delivery', l.delivered_date, d.delivered ? 'done' : (d.partial ? 'part' : 'none'), [l.logistics_received ? 'Received ' + pmFmtDate(l.logistics_received) : '', l.dr_no ? 'DR/Invoice: ' + l.dr_no : '', l.logistics_remarks ? 'Status: ' + l.logistics_remarks : '', l.delivered_note || ''].filter(Boolean).join('\n'), 'logi']);
+  tl.push(['Quality Control', null, qcOk ? 'done' : (pmHas(l.qc_status) ? 'part' : 'none'), [l.qc_status, l.overall_finished ? 'Overall finished: ' + l.overall_finished : '', l.fgts_no ? 'FGTS#: ' + l.fgts_no : ''].filter(pmHas).join('\n')]);
+  tl.push(['Completion', l.completion_date, l.completion_date ? 'done' : 'none', l.completion_note || '']);
+  tl.push(['Logistics / Delivery', l.delivered_date, d.delivered ? 'done' : (d.partial ? 'part' : 'none'), [l.logistics_received ? 'Received ' + pmFmtDate(l.logistics_received) : '', l.dr_no ? 'DR/Invoice: ' + l.dr_no : '', l.logistics_remarks ? 'Status: ' + l.logistics_remarks : '', l.delivered_note || ''].filter(Boolean).join('\n')]);
   var ico = { done: '<i class="bi bi-check-circle-fill pm-ok"></i>', part: '<i class="bi bi-dash-circle-fill pm-warn"></i>', none: '<i class="bi bi-circle pm-dim"></i>', start: '<i class="bi bi-flag-fill pm-info"></i>' };
   var tlHtml = tl.map(function (r) {
     return '<tr><td class="pm-tl-ic">' + ico[r[2]] + '</td><td class="pm-nowrap"><b>' + pmEsc(r[0]) + '</b></td><td class="pm-nowrap">' + (r[1] ? pmFmtDate(r[1]) : '<span class="pm-dim">\u2014</span>') +
-      '</td><td class="pm-dim pm-nowrap">' + (r[1] && r[2] !== 'start' ? since(r[1]) : '') + '</td><td class="pm-remark">' + pmEsc(r[3] || '') + '</td><td class="pm-tl-act">' + (r[4] && typeof pmCanEdit === 'function' && pmCanEdit(r[4]) ? '<button class="btn btn-sm btn-outline-primary" onclick="pmEditOpen(\'' + r[4] + '\',\'' + encKey.replace(/'/g, '%27') + '\')"><i class="bi bi-pencil"></i> Update</button>' : '') + '</td></tr>';
+      '</td><td class="pm-dim pm-nowrap">' + (r[1] && r[2] !== 'start' ? since(r[1]) : '') + '</td><td class="pm-remark">' + pmEsc(r[3] || '') + '</td></tr>';
   }).join('');
 
   var fl = d.flags.filter(function (f) { return f !== 'SHARED'; });
   var flHtml = fl.length ? '<div class="pm-mflags">' + fl.map(function (f) { var c = PM_CHECKS.filter(function (x) { return x.id === f; })[0]; return '<div><i class="bi bi-exclamation-circle-fill pm-warn"></i> <b>' + pmEsc(c.label) + '</b> <span class="pm-dim">\u2014 ' + pmEsc(c.owner) + '</span></div>'; }).join('') + '</div>' : '';
 
   pmSet('pmModalBody',
-    '<div id="pmEditHost"></div><div class="pm-mhead">' + pmStageBadge(l) + (d.overdue > 0 ? ' <span class="pm-badge pm-b-bad">' + d.overdue + ' d overdue</span>' : '') +
+    '<div class="pm-mhead">' + pmStageBadge(l) + (d.overdue > 0 ? ' <span class="pm-badge pm-b-bad">' + d.overdue + ' d overdue</span>' : '') +
     (d.verdict === 'DELAYED' ? ' <span class="pm-badge pm-b-bad">finished ' + d.late + ' d late</span>' : d.verdict === 'ON_TIME' ? ' <span class="pm-badge pm-b-ok">finished on time</span>' : '') +
     (l.sheet_status ? ' <span class="pm-dim small ms-2">sheet status: ' + pmEsc(l.sheet_status) + '</span>' : '') + '</div>' + flHtml +
     '<div class="pm-facts">' + facts.map(function (f) { return '<div><span>' + pmEsc(f[0]) + '</span><b>' + (f[0] === 'SOF amount' ? f[1] : pmEsc(f[1])) + '</b></div>'; }).join('') + '</div>' +
     '<div class="pm-sofline"><i class="bi bi-collection me-1"></i>This SOF has <b>' + sameSof.length + '</b> active line' + (sameSof.length === 1 ? '' : 's') + (scTxt ? ' (' + pmEsc(scTxt) + ')' : '') + '</div>' +
     '<h6 class="mt-3 mb-2"><i class="bi bi-diagram-3 me-1"></i>Department progress</h6>' +
-    '<div class="erp-table-wrap"><table class="erp-table pm-tl"><tbody>' + tlHtml + '</tbody></table></div>' +
-    (typeof pmCanCancel === 'function' && pmCanCancel() ? '<div class="mt-2"><button class="btn btn-sm btn-outline-danger" onclick="pmCancelLine(\'' + encKey.replace(/'/g, '%27') + '\',' + (d.cancelled ? 'true' : 'false') + ')">' + (d.cancelled ? 'Restore this line' : 'Cancel this line') + '</button></div>' : '') +
-    '<div id="pmHist"></div>');
-  if (typeof pmLoadHistory === 'function') pmLoadHistory(l.line_key);
+    '<div class="erp-table-wrap"><table class="erp-table pm-tl"><tbody>' + tlHtml + '</tbody></table></div>');
   var btn = document.getElementById('pmModalSofBtn'); btn.onclick = function () { bootstrap.Modal.getInstance(document.getElementById('pmModal')).hide(); document.getElementById('pmFSof').value = l.sof_no; pmOnFilter('sof'); window.scrollTo({ top: 0, behavior: 'smooth' }); };
   bootstrap.Modal.getOrCreateInstance(document.getElementById('pmModal')).show();
 }
@@ -831,14 +825,9 @@ function pmImportFile(input) {
           names.forEach(function (n) { if (!pick && /2026\s*production\s*dashboard\s*v2/i.test(n)) pick = n; });
           names.forEach(function (n) { if (!pick && /production\s*dashboard/i.test(n) && !/copy|2025|v1/i.test(n)) pick = n; });
           if (!pick && names.length === 1) pick = names[0];
+          if (!pick) pick = names[0];
         }
         PM.imp = { name: f.name, buf: buf, csv: isCsv, names: names, sheet: pick };
-        if (!pick) {   // walang tab na "2026 PRODUCTION DASHBOARD V2" — huwag manghula; ipakita ang mga tab at hayaang pumili
-          pmImpMsg('<div class="text-danger small mb-2"><i class="bi bi-x-circle me-1"></i>The tab <b>2026 PRODUCTION DASHBOARD V2</b> was not found in <b>' + pmEsc(f.name) + '</b>. This may not be the CATMON PLANT MONITORING workbook. Tabs in this file: ' + pmEsc(names.join(', ')) + '.</div>' +
-            '<div class="small">If the data is under another tab name, pick it here: <select class="form-select form-select-sm d-inline-block w-auto" onchange="if(this.value)pmImpPickSheet(this)"><option value="">\u2014 choose a tab \u2014</option>' +
-            names.map(function (n) { return '<option>' + pmEsc(n) + '</option>'; }).join('') + '</select></div>');
-          return;
-        }
         pmParseSheet(pick);
       } catch (err) { pmImpMsg('<div class="text-danger small"><i class="bi bi-x-circle me-1"></i>' + pmEsc(err.message || err) + '</div>'); }
     }, 40);
@@ -861,22 +850,20 @@ async function pmParseSheet(sheetName) {
     if (!out.rows.length) { pmImpMsg(picker + '<div class="text-danger small">No JO lines were found in this tab.</div>'); return; }
     // ihambing sa laman ng system
     var existing = null, existErr = '';
-    try { try { existing = await erpFetchAll('erp_plant_lines', 'select=line_key,app_updated_at&order=line_key.asc') || []; } catch (e0) { existing = await erpFetchAll('erp_plant_lines', 'select=line_key&order=line_key.asc') || []; } } catch (e) { existErr = 'The table <code>erp_plant_lines</code> does not exist yet \u2014 run <code>plant-monitor-table.sql</code> in Supabase first.'; }
+    try { existing = await erpFetchAll('erp_plant_lines', 'select=line_key&order=line_key.asc') || []; } catch (e) { existErr = 'The table <code>erp_plant_lines</code> does not exist yet \u2014 run <code>plant-monitor-table.sql</code> in Supabase first.'; }
     var inFile = {}; out.rows.forEach(function (r) { inFile[r.line_key] = 1; });
-    var have = {}, notInFile = 0, fresh = 0, edited = {}, editedInFile = 0;
-    (existing || []).forEach(function (e) { have[e.line_key] = 1; if (e.app_updated_at) { edited[e.line_key] = 1; if (inFile[e.line_key]) editedInFile++; } if (!inFile[e.line_key]) notInFile++; });
+    var have = {}, notInFile = 0, fresh = 0;
+    (existing || []).forEach(function (e) { have[e.line_key] = 1; if (!inFile[e.line_key]) notInFile++; });
     out.rows.forEach(function (r) { if (!have[r.line_key]) fresh++; });
     var asOf = pmTodayIso(), sc = { PRE: 0, WIP: 0, FG: 0, DELIVERED: 0, CANCELLED: 0 };
     out.rows.forEach(function (r) { sc[pmDerive(r, asOf).stage]++; });
-    imp.rows = out.rows; imp.notInFile = notInFile; imp.stats = out.stats; imp.edited = edited;
+    imp.rows = out.rows; imp.notInFile = notInFile; imp.stats = out.stats;
     var st = out.stats;
     pmImpMsg(picker + '<div class="border rounded p-2 small">' +
       '<div class="mb-1"><i class="bi bi-check-circle text-success me-1"></i><b>' + pmNum(out.rows.length) + '</b> lines \u2022 <b>' + pmNum(st.jos) + '</b> JOs \u2022 <b>' + pmNum(st.sofs) + '</b> SOFs</div>' +
       '<div>SOF received: <b>' + pmFmtDate(st.minRec) + '</b> to <b>' + pmFmtDate(st.maxRec) + '</b></div>' +
       '<div class="mt-1">' + ['PRE', 'WIP', 'FG', 'DELIVERED', 'CANCELLED'].map(function (k) { return '<span class="pm-badge pm-st-' + k + ' me-1">' + PM_STAGES[k].short + ' ' + pmNum(sc[k]) + '</span>'; }).join('') + '</div>' +
       (existErr ? '<div class="text-danger mt-2">' + existErr + '</div>' : '<div class="mt-2">In the system now: <b>' + pmNum((existing || []).length) + '</b> lines \u2022 this file adds <b>' + pmNum(fresh) + '</b> new and updates <b>' + pmNum(out.rows.length - fresh) + '</b>.</div>') +
-      (editedInFile ? '<div class="mt-2 p-2 rounded" style="background:rgba(37,99,235,.08)"><i class="bi bi-shield-check me-1"></i><b>' + pmNum(editedInFile) + '</b> line(s) were updated by departments inside the system. They will be <b>kept as they are</b> (not overwritten by this file).' +
-        '<div class="form-check mt-1"><input class="form-check-input" type="checkbox" id="pmImpOverwrite"><label class="form-check-label" for="pmImpOverwrite">Overwrite them with the file anyway</label></div></div>' : '') +
       (st.dupKeys ? '<div class="text-muted">' + pmNum(st.dupKeys) + ' line(s) share the same JO + item no. and were kept as separate lines (#2, #3\u2026).</div>' : '') +
       (st.badDates ? '<div class="text-warning-emphasis">' + pmNum(st.badDates) + ' unreadable date value(s) were left blank.</div>' : '') +
       (out.missing.length ? '<div class="text-warning-emphasis">Columns not found (left blank): ' + pmEsc(out.missing.map(function (c) { return PM_LABELS[c] || c; }).join(', ')) + '</div>' : '') +
@@ -891,9 +878,7 @@ async function pmDoImport() {
   var removeOld = !!(rem && rem.checked);
   go.disabled = true; go.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Importing\u2026';
   try {
-    var ow = document.getElementById('pmImpOverwrite'), keepEdited = !(ow && ow.checked), skipped = 0;
-    var src = imp.rows.filter(function (x) { if (keepEdited && imp.edited && imp.edited[x.line_key]) { skipped++; return false; } return true; });
-    var batch = new Date().toISOString(), rows = src.map(function (x) { var o = {}; for (var k in x) o[k] = x[k]; o.synced_at = batch; return o; });
+    var batch = new Date().toISOString(), rows = imp.rows.map(function (x) { var o = {}; for (var k in x) o[k] = x[k]; o.synced_at = batch; return o; });
     for (var i = 0; i < rows.length; i += 300) {
       go.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>' + Math.min(i + 300, rows.length) + ' / ' + rows.length;
       var res = await fetch(erpUrl('erp_plant_lines') + '?on_conflict=line_key', { method: 'POST', headers: erpHeaders({ 'Prefer': 'resolution=merge-duplicates,return=minimal' }), body: JSON.stringify(rows.slice(i, i + 300)) });
@@ -909,7 +894,7 @@ async function pmDoImport() {
       removed = imp.notInFile;
     }
     bootstrap.Modal.getInstance(document.getElementById('pmImportModal')).hide();
-    erpShowToast('\u2705 Plant data imported \u2014 ' + pmNum(rows.length) + ' lines' + (skipped ? ' (' + pmNum(skipped) + ' system-updated lines kept)' : '') + (removed ? ', ' + pmNum(removed) + ' old lines removed' : ''), 'success');
+    erpShowToast('\u2705 Plant data imported \u2014 ' + pmNum(rows.length) + ' lines' + (removed ? ', ' + pmNum(removed) + ' old lines removed' : ''), 'success');
     PM.loading = false; await pmLoad();
   } catch (err) { erpShowToast(String(err.message || err), 'danger'); }
   finally { go.innerHTML = orig; go.disabled = !(PM.imp && PM.imp.rows); }
@@ -950,7 +935,7 @@ document.addEventListener('DOMContentLoaded', function () {
   PM.metric = 'amt';
   pmHealth();
   pmLoad();
-  setInterval(function () { if (!document.hidden && !document.querySelector('.modal.show')) pmLoad(true); }, 300000);
+  setInterval(function () { if (!document.hidden && !document.getElementById('pmImportModal').classList.contains('show')) pmLoad(true); }, 300000);
 });
 async function pmHealth() {
   var badge = document.getElementById('erpHealthBadge'); if (!badge) return;

@@ -280,6 +280,34 @@
   </div>
 </div>
 
+<!-- ═════ E-SIGNATURE (paperless approval) ═════ -->
+<div class="modal fade" id="cxSignModal" tabindex="-1" data-bs-backdrop="static">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi bi-pen me-2"></i><span id="sgTitle">Pirmahan</span></h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="small mb-2" id="sgInfo"></div>
+        <div class="cx-sigbox"><canvas id="sgCanvas"></canvas><div class="cx-sigline"></div><div class="cx-sighint" id="sgHint"><i class="bi bi-pen"></i> Pumirma dito (mouse, daliri o stylus)</div></div>
+        <div class="d-flex justify-content-between align-items-center mt-2">
+          <button type="button" class="btn btn-sm btn-outline-secondary" onclick="cxSigClear()"><i class="bi bi-eraser"></i> Clear</button>
+          <button type="button" class="btn btn-sm btn-outline-primary" id="sgUseSaved" style="display:none" onclick="cxSigUseSaved()"><i class="bi bi-person-check"></i> Gamitin ang naka-save kong pirma</button>
+        </div>
+        <label class="form-label small fw-bold mt-3" for="sgNote">Comment (optional)</label>
+        <input type="text" id="sgNote" class="form-control form-control-sm" maxlength="300">
+        <div class="form-check mt-3"><input class="form-check-input" type="checkbox" id="sgAgree"><label class="form-check-label small" for="sgAgree">Ako mismo ang pumirma at inaaprubahan ko ang CAPEX request na ito. Ang pirma ko ay ilalagay sa form.</label></div>
+        <div class="form-check mt-1"><input class="form-check-input" type="checkbox" id="sgSave"><label class="form-check-label small" for="sgSave">I-save ang pirma ko sa device na ito para sa susunod</label></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-success" id="sgGo" onclick="cxSigSubmit()"><i class="bi bi-check-circle"></i> Pirmahan at i-Approve</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- ═════ ACCOUNTABILITY MODAL ═════ -->
 <div class="modal fade" id="cxAccModal" tabindex="-1" data-bs-backdrop="static">
   <div class="modal-dialog modal-xl modal-dialog-scrollable">

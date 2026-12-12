@@ -43,3 +43,10 @@ body.cx-role-production .cx-wh, body.cx-role-procurement .cx-wh, body.cx-role-pr
 .cx-step.done { border-color:#86efac; background:#f0fdf4; } .cx-step.done > i { color:#16a34a; }
 .cx-step.cur { border-color:#f59e0b; background:#fffbeb; box-shadow:0 0 0 2px #fde68a inset; } .cx-step.cur > i { color:#d97706; }
 .cx-step.rej { border-color:#fca5a5; background:#fef2f2; } .cx-step.rej > i { color:#dc2626; }
+
+/* e-signature pad */
+.cx-sigbox { position:relative; border:2px dashed #94a3b8; border-radius:12px; background:#fff; overflow:hidden; }
+.cx-sigbox canvas { display:block; width:100%; touch-action:none; cursor:crosshair; }
+.cx-sigline { position:absolute; left:6%; right:6%; bottom:26%; border-top:1px solid #cbd5e1; pointer-events:none; }
+.cx-sighint { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#94a3b8; font-size:.9rem; pointer-events:none; }
+.cx-sigthumb { display:block; max-height:38px; max-width:100%; margin-top:4px; object-fit:contain; }
