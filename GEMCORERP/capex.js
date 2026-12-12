@@ -252,7 +252,7 @@ async function cxApplyDecision(r, stage, decision, note, signature) {
 }
 
 // ═══════════════ E-SIGNATURE PAD (paperless approval) ═══════════════
-var _sg = { r: null, stage: null, drawing: false, dirty: false, last: null, cv: null, ctx: null, busy: false };
+var _sg = { mid: null, r: null, stage: null, drawing: false, dirty: false, last: null, cv: null, ctx: null, busy: false };
 function cxSigKey() { return 'cx_sig_' + String(CX.user || '').toLowerCase(); }
 function cxOpenSign(r, stage) {
   var st = cxStageDef(stage); _sg.r = r; _sg.stage = stage; _sg.busy = false;
@@ -266,17 +266,31 @@ function cxOpenSign(r, stage) {
   m.show();
 }
 function cxSigInit() {
-  var cv = cxId('sgCanvas'), box = cv.parentNode, dpr = Math.max(window.devicePixelRatio || 1, 1);
+  var cv = cxId('sgCanvas'), box = cv.parentNode, dpr = Math.max(window.devicePixelRatio || 1, 2);   // at least 2x so the signature stays sharp
   var w = box.clientWidth, h = Math.max(180, Math.round(w * 0.36));
   cv.style.width = w + 'px'; cv.style.height = h + 'px'; cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
   var ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.lineWidth = 2.4; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#0b1f4d';
+  ctx.lineWidth = 3.4; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#050a2b'; ctx.fillStyle = '#050a2b';   // dark ball-pen ink
   _sg.cv = cv; _sg.ctx = ctx; _sg.dirty = false; _sg.drawing = false; _sg.last = null;
   if (!cv._bound) {
     cv._bound = true;
     var pos = function (e) { var b = cv.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; };
-    cv.addEventListener('pointerdown', function (e) { e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (x) {} _sg.drawing = true; _sg.last = pos(e); _sg.ctx.beginPath(); _sg.ctx.arc(_sg.last.x, _sg.last.y, 1.1, 0, 6.3); _sg.ctx.fillStyle = '#0b1f4d'; _sg.ctx.fill(); _sg.dirty = true; cxId('sgHint').style.display = 'none'; });
-    cv.addEventListener('pointermove', function (e) { if (!_sg.drawing) return; e.preventDefault(); var p = pos(e), l = _sg.last; _sg.ctx.beginPath(); _sg.ctx.moveTo(l.x, l.y); _sg.ctx.lineTo(p.x, p.y); _sg.ctx.stroke(); _sg.last = p; });
+    cv.addEventListener('pointerdown', function (e) {
+      e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (x) {}
+      var p = pos(e); _sg.drawing = true; _sg.last = p; _sg.mid = p;
+      _sg.ctx.beginPath(); _sg.ctx.arc(p.x, p.y, _sg.ctx.lineWidth / 2, 0, 6.2832); _sg.ctx.fill();
+      _sg.dirty = true; cxId('sgHint').style.display = 'none';
+    });
+    cv.addEventListener('pointermove', function (e) {
+      if (!_sg.drawing) return; e.preventDefault();
+      var evs = (e.getCoalescedEvents && e.getCoalescedEvents()) || [e];
+      if (!evs.length) evs = [e];
+      evs.forEach(function (ev) {
+        var p = pos(ev), l = _sg.last, mid = { x: (l.x + p.x) / 2, y: (l.y + p.y) / 2 };
+        _sg.ctx.beginPath(); _sg.ctx.moveTo(_sg.mid.x, _sg.mid.y); _sg.ctx.quadraticCurveTo(l.x, l.y, mid.x, mid.y); _sg.ctx.stroke();
+        _sg.last = p; _sg.mid = mid;
+      });
+    });
     ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (n) { cv.addEventListener(n, function () { _sg.drawing = false; }); });
   }
   cxId('sgHint').style.display = '';
@@ -294,8 +308,8 @@ function cxSigExport() {
   var c = _sg.cv, w = c.width, h = c.height, d = _sg.ctx.getImageData(0, 0, w, h).data, x0 = w, y0 = h, x1 = 0, y1 = 0, n = 0;
   for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 20) { n++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
   if (n < 40) return null;   // halos / dot lang
-  var pad = 6; x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(w - 1, x1 + pad); y1 = Math.min(h - 1, y1 + pad);
-  var cw = x1 - x0 + 1, chh = y1 - y0 + 1, k = Math.min(1, 480 / cw, 200 / chh), o = document.createElement('canvas');
+  var pad = 10; x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(w - 1, x1 + pad); y1 = Math.min(h - 1, y1 + pad);
+  var cw = x1 - x0 + 1, chh = y1 - y0 + 1, k = Math.min(1, 1000 / cw, 360 / chh), o = document.createElement('canvas');
   o.width = Math.max(1, Math.round(cw * k)); o.height = Math.max(1, Math.round(chh * k));
   o.getContext('2d').drawImage(c, x0, y0, cw, chh, 0, 0, o.width, o.height);
   return o.toDataURL('image/png');
