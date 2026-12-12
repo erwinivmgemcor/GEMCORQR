@@ -108,12 +108,12 @@ async function loadDocument() {
         requestedQty: Number(it.requested_qty || 0),
         issuedQty: Number(it.issued_qty || 0),
         unit: it.unit || 'PIECE',
-        remarks: it.remarks || 'PENDING',
+        remarks: it.remarks || '',
         verified: false,
         selected: false,
         scanned: false,
         originalQty: Number(it.issued_qty || 0),
-        originalRemarks: it.remarks || 'PENDING'
+        originalRemarks: it.remarks || ''
       };
     });
 
