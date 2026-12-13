@@ -202,6 +202,23 @@
           </div>
           <button type="button" class="btn btn-sm btn-outline-primary mb-3" onclick="cxAddReqLine()"><i class="bi bi-plus-lg"></i> Add item</button>
           <div class="mb-3"><label class="form-label small fw-bold" for="rqPurpose">Purpose</label><textarea id="rqPurpose" class="form-control" rows="2" maxlength="400"></textarea></div>
+          <div class="mb-3" id="rqSigBlock">
+            <label class="form-label small fw-bold">E-Signature ng Nag-request <span class="text-danger">*</span></label>
+            <div id="rqSigSaved" style="display:none">
+              <div class="cx-sigsaved"><img id="rqSigImg" alt="signature"></div>
+              <button type="button" class="btn btn-sm btn-outline-secondary mt-2" id="rqSigRedo" onclick="cxReqSigRedo()"><i class="bi bi-pen"></i> Palitan ang pirma</button>
+            </div>
+            <div id="rqSigNone" class="small text-muted" style="display:none">Walang e-signature ang request na ito (luma o ginawa bago ang e-signature).</div>
+            <div id="rqSigPad">
+              <div class="cx-sigbox"><canvas id="rqSigCanvas"></canvas><div class="cx-sigline"></div><div class="cx-sighint" id="rqSigHint"><i class="bi bi-pen"></i> Pumirma dito (mouse, daliri o stylus)</div></div>
+              <div class="d-flex justify-content-between align-items-center mt-2 flex-wrap gap-2">
+                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="cxReqSigClear()"><i class="bi bi-eraser"></i> Clear</button>
+                <button type="button" class="btn btn-sm btn-outline-primary" id="rqSigUseSaved" style="display:none" onclick="cxReqSigUseSaved()"><i class="bi bi-person-check"></i> Gamitin ang naka-save kong pirma</button>
+              </div>
+              <div class="form-check mt-2"><input class="form-check-input" type="checkbox" id="rqSigSave"><label class="form-check-label small" for="rqSigSave">I-save ang pirma ko sa device na ito para sa susunod</label></div>
+              <div class="form-text">Kailangan ang pirma mo bago ma-save ang request. Kinukumpirma mong ikaw ang nag-request nito.</div>
+            </div>
+          </div>
           <div class="row g-3 mb-3">
             <div class="col-md-4"><label class="form-label small fw-bold" for="rqDept">Department</label><input type="text" id="rqDept" class="form-control" list="cxDeptList" maxlength="80" autocomplete="off" placeholder="Para malaman kung sinong Department Manager ang pipirma"></div>
           </div>

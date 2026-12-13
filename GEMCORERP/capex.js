@@ -131,7 +131,7 @@ async function cxHandleAssignParam() {
 }
 // ═══════════════ WORKFLOW: settings, approval, procurement, receiving ═══════════════
 async function cxProbeChain() {
-  try { await erpFetch(CX_REQ, 'select=dept_approved_at,department,dept_signature,am_signature,top_signature&limit=1'); CX.setupChain = false; }
+  try { await erpFetch(CX_REQ, 'select=dept_approved_at,department,dept_signature,am_signature,top_signature,requester_signature&limit=1'); CX.setupChain = false; }
   catch (e) {
     CX.setupChain = true;
     var b = cxId('cxSetup'); b.style.display = '';
@@ -511,6 +511,7 @@ function cxReqTab(t) {
   cxId('rqPaneForm').style.display = t === 'form' ? '' : 'none'; cxId('rqPaneTrack').style.display = t === 'track' ? '' : 'none';
   cxId('rqTabForm').classList.toggle('active', t === 'form'); cxId('rqTabTrack').classList.toggle('active', t === 'track');
   if (t === 'track') cxRenderTrack();
+  if (t === 'form') setTimeout(cxReqSigInit, 30);
 }
 function cxBlankRl() { return { description: '', qty: 1, unit: '', remarks: '' }; }
 
@@ -534,8 +535,75 @@ function cxOpenReq(id) {
   cxRenderRl(); cxReqTab('form');
   cxId('rqAccBtn').style.display = (r && cxCanEdit()) ? '' : 'none';
   cxApplyReqPerms(r);
-  bootstrap.Modal.getOrCreateInstance(cxId('cxReqModal')).show();
+  _rs.redo = false; _rs.openId = (_rs.openId || 0) + 1; cxReqSigRender(r);
+  var rm = cxId('cxReqModal');
+  rm.addEventListener('shown.bs.modal', function once() { rm.removeEventListener('shown.bs.modal', once); cxReqSigInit(); }, { once: true });
+  bootstrap.Modal.getOrCreateInstance(rm).show();
 }
+
+// ═══════════════ E-SIGNATURE ng nag-request (kasama sa New CAPEX Request, REQUIRED) ═══════════════
+var _rs = { pad: null, redo: false, existing: '', padOn: false };
+function cxPadAttach(cv, hintEl) {
+  var p = { cv: cv, ctx: null, dirty: false, drawing: false, last: null, mid: null, hint: hintEl };
+  p.size = function () {
+    var dpr = Math.max(window.devicePixelRatio || 1, 2), w = cv.parentNode.clientWidth, h = Math.max(160, Math.round(w * 0.3));
+    cv.style.width = w + 'px'; cv.style.height = h + 'px'; cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    var ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.lineWidth = 3.4; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#050a2b'; ctx.fillStyle = '#050a2b';
+    p.ctx = ctx; p.dirty = false; if (p.hint) p.hint.style.display = '';
+  };
+  p.clear = function () { var c = p.cv; p.ctx.save(); p.ctx.setTransform(1, 0, 0, 1, 0, 0); p.ctx.clearRect(0, 0, c.width, c.height); p.ctx.restore(); p.dirty = false; if (p.hint) p.hint.style.display = ''; };
+  p.drawImage = function (src) {
+    var img = new Image(); img.onload = function () {
+      p.clear(); var cw = cv.clientWidth, ch = cv.clientHeight, k = Math.min(cw * 0.9 / img.width, ch * 0.9 / img.height);
+      p.ctx.drawImage(img, (cw - img.width * k) / 2, (ch - img.height * k) / 2, img.width * k, img.height * k); p.dirty = true; if (p.hint) p.hint.style.display = 'none';
+    }; img.src = src;
+  };
+  p.exportPng = function () {
+    var w = cv.width, h = cv.height, d = p.ctx.getImageData(0, 0, w, h).data, x0 = w, y0 = h, x1 = 0, y1 = 0, n = 0;
+    for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 20) { n++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (n < 40) return null;
+    var pd = 10; x0 = Math.max(0, x0 - pd); y0 = Math.max(0, y0 - pd); x1 = Math.min(w - 1, x1 + pd); y1 = Math.min(h - 1, y1 + pd);
+    var cw = x1 - x0 + 1, ch = y1 - y0 + 1, k = Math.min(1, 1000 / cw, 360 / ch), o = document.createElement('canvas');
+    o.width = Math.max(1, Math.round(cw * k)); o.height = Math.max(1, Math.round(ch * k));
+    o.getContext('2d').drawImage(cv, x0, y0, cw, ch, 0, 0, o.width, o.height); return o.toDataURL('image/png');
+  };
+  var pos = function (e) { var b = cv.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; };
+  cv.addEventListener('pointerdown', function (e) {
+    if (!p.ctx) return; e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (x) {}
+    var q = pos(e); p.drawing = true; p.last = q; p.mid = q; p.ctx.beginPath(); p.ctx.arc(q.x, q.y, p.ctx.lineWidth / 2, 0, 6.2832); p.ctx.fill(); p.dirty = true; if (p.hint) p.hint.style.display = 'none';
+  });
+  cv.addEventListener('pointermove', function (e) {
+    if (!p.drawing) return; e.preventDefault();
+    var evs = (e.getCoalescedEvents && e.getCoalescedEvents()) || [e]; if (!evs.length) evs = [e];
+    evs.forEach(function (ev) { var q = pos(ev), l = p.last, m = { x: (l.x + q.x) / 2, y: (l.y + q.y) / 2 }; p.ctx.beginPath(); p.ctx.moveTo(p.mid.x, p.mid.y); p.ctx.quadraticCurveTo(l.x, l.y, m.x, m.y); p.ctx.stroke(); p.last = q; p.mid = m; });
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (n) { cv.addEventListener(n, function () { p.drawing = false; }); });
+  return p;
+}
+// Ipinapakita ang tamang bahagi: naka-save na pirma / pad / "walang pirma"
+function cxReqSigRender(r) {
+  var form = !!(CX.perm && CX.perm.form), ex = _rs.existing = (r && r.requester_signature) || '';
+  var showSaved = !!ex && !_rs.redo, showPad = form && (!ex || _rs.redo);
+  cxId('rqSigSaved').style.display = showSaved ? '' : 'none';
+  if (showSaved) cxId('rqSigImg').src = ex;
+  cxId('rqSigRedo').style.display = (showSaved && form) ? '' : 'none';
+  cxId('rqSigPad').style.display = showPad ? '' : 'none';
+  cxId('rqSigNone').style.display = (!ex && !form) ? '' : 'none';
+  var saved = ''; try { saved = localStorage.getItem(cxSigKey()) || ''; } catch (e) {}
+  cxId('rqSigUseSaved').style.display = saved ? '' : 'none'; cxId('rqSigSave').checked = false;
+  cxId('rqSigBlock').querySelectorAll('button,input').forEach(function (e) { if (e.id !== 'rqSigRedo') e.disabled = !form; });
+  _rs.padOn = showPad;
+}
+function cxReqSigInit() {
+  if (!_rs.padOn) return;
+  var cv = cxId('rqSigCanvas'); if (!cv || !cv.parentNode.clientWidth) return;   // hindi pa nakikita (nasa ibang tab)
+  if (!_rs.pad) _rs.pad = cxPadAttach(cv, cxId('rqSigHint'));
+  if (!_rs.pad.ctx || _rs.pad.sizedFor !== _rs.openId) { _rs.pad.size(); _rs.pad.sizedFor = _rs.openId; }
+}
+function cxReqSigClear() { if (_rs.pad && _rs.pad.ctx) _rs.pad.clear(); }
+function cxReqSigUseSaved() { var s = ''; try { s = localStorage.getItem(cxSigKey()) || ''; } catch (e) {} if (s && _rs.pad && _rs.pad.ctx) _rs.pad.drawImage(s); }
+function cxReqSigRedo() { _rs.redo = true; cxReqSigRender(CX.editReq); setTimeout(cxReqSigInit, 30); }
 // Who may change what in the request window
 function cxChainHtml(r) {
   var cur = cxCurStage(r);
@@ -653,6 +721,11 @@ async function cxSaveReq() {
   var head = cxReqHeadFromForm(), lines = cxCleanRl();
   if (!head.requested_by) return cxToast('Ilagay ang Name ng nag-request.');
   if (!lines.length) return cxToast('Maglagay ng kahit isang item.');
+  var sigNew = null;   // e-signature ng nag-request — REQUIRED sa bagong request
+  if (_rs.padOn && _rs.pad && _rs.pad.ctx && _rs.pad.dirty) { sigNew = _rs.pad.exportPng(); if (!sigNew) return cxToast('Masyadong maliit ang pirma — ulitin.'); }
+  if (!CX.editReq && !sigNew) { cxToast('Kailangan ng e-signature ng nag-request. Pumirma muna sa signature box.'); try { cxId('rqSigBlock').scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {} return; }
+  if (CX.editReq && _rs.redo && !sigNew) return cxToast('Pumirma sa box, o i-close ang form kung ayaw palitan ang pirma.');
+  if (sigNew) { head.requester_signature = sigNew; if (cxId('rqSigSave').checked) { try { localStorage.setItem(cxSigKey(), sigNew); } catch (e) {} } }
   var chosen = cxId('rqStatus').value; head.status = chosen || cxSuggestStatus(head, lines);
   if (window.erpFmtPrfList && head.prf_no) head.prf_no = window.erpFmtPrfList(head.prf_no) || null;   // same format as the MRR: PRF#26-878
   if (CX.editReq && CX.editReq.status === 'APPROVED' && head.prf_no && head.status === 'APPROVED') head.status = 'FOR PROCUREMENT';   // PRF # typed → waiting for the item

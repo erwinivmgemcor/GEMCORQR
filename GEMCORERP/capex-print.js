@@ -99,7 +99,7 @@ function cxpCapexForm(r, lines, logo) {
       '<thead><tr><th>ITEM</th><th>DESCRIPTION</th><th>QTY</th><th>UNIT</th><th>REMARKS</th></tr></thead><tbody>' + body + '</tbody></table>' +
     '<div class="purpose"><span>Purpose:</span><span class="dot">' + cxpEsc(r.purpose || '') + '</span></div>' +
     '<table class="sig"><thead><tr><th>Requested by:</th><th>Checked By:<br>(Department Manager)</th><th>Noted by:<br>(Asset Manager)</th><th>Approved by<br>(Top Management)</th></tr></thead><tbody>' +
-      '<tr><td class="s">' + cxpEsc(r.requested_by || '') + '</td><td class="s">' + cxpSig(r.dept_signature) + cxpEsc(r.checked_by || '') + '</td><td class="s">' + cxpSig(r.am_signature) + cxpEsc(r.noted_by || '') + '</td><td class="s">' + cxpSig(r.top_signature) + cxpEsc(r.approved_by || '') + '</td></tr>' +
+      '<tr><td class="s">' + cxpSig(r.requester_signature) + cxpEsc(r.requested_by || '') + '</td><td class="s">' + cxpSig(r.dept_signature) + cxpEsc(r.checked_by || '') + '</td><td class="s">' + cxpSig(r.am_signature) + cxpEsc(r.noted_by || '') + '</td><td class="s">' + cxpSig(r.top_signature) + cxpEsc(r.approved_by || '') + '</td></tr>' +
       '<tr><td>Signature over printed name/date</td><td>Signature over printed name/date</td><td>Signature over printed name/date</td><td>Signature over printed name/date</td></tr></tbody></table>' +
     '<div class="foot">F-PUR-003b Rev. 0 03/01/22</div></div>';
 }

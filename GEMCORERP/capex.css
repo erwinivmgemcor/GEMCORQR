@@ -50,3 +50,7 @@ body.cx-role-production .cx-wh, body.cx-role-procurement .cx-wh, body.cx-role-pr
 .cx-sigline { position:absolute; left:6%; right:6%; bottom:26%; border-top:1px solid #cbd5e1; pointer-events:none; }
 .cx-sighint { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#94a3b8; font-size:.9rem; pointer-events:none; }
 .cx-sigthumb { display:block; max-height:38px; max-width:100%; margin-top:4px; object-fit:contain; }
+
+.cx-sigsaved { display:inline-block; border:1px solid #cbd5e1; border-radius:10px; background:#fff; padding:6px 18px; }
+.cx-sigsaved img { display:block; max-height:80px; max-width:100%; }
+#rqSigPad .cx-sigbox { max-width:560px; }
