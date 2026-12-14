@@ -131,11 +131,11 @@ async function cxHandleAssignParam() {
 }
 // ═══════════════ WORKFLOW: settings, approval, procurement, receiving ═══════════════
 async function cxProbeChain() {
-  try { await erpFetch(CX_REQ, 'select=dept_approved_at,department,dept_signature,am_signature,top_signature,requester_signature&limit=1'); CX.setupChain = false; }
+  try { await erpFetch(CX_REQ, 'select=dept_approved_at,department,dept_signature,am_signature,top_signature,requester_signature,deleted_crf_no&limit=1'); CX.setupChain = false; }
   catch (e) {
     CX.setupChain = true;
     var b = cxId('cxSetup'); b.style.display = '';
-    b.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i><b>Setup needed</b> — Patakbuhin ang <code>capex-approval-chain.sql</code> at <code>capex-signatures.sql</code> sa Supabase SQL Editor (isang beses), tapos i-refresh. Hangga\'t hindi pa, hindi muna gagana ang approval.';
+    b.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i><b>Setup needed</b> — Patakbuhin ang <code>capex-approval-chain.sql</code> at <code>capex-signatures.sql</code> at <code>capex-series.sql</code> sa Supabase SQL Editor (isang beses), tapos i-refresh. Hangga\'t hindi pa, hindi muna gagana ang approval.';
   }
 }
 async function cxLoadSettings() {
@@ -494,6 +494,13 @@ function cxRenderAcc() {
 function cxClearAccFilters() { cxId('cxAccSearch').value = ''; cxId('cxAccStatus').value = ''; cxRenderAcc(); }
 
 // ═══════════════ NUMBER SERIES (database-generated) ═══════════════
+// CRF no. = pinakamataas na gamit na numero sa taon + 1 (galing sa erp_capex_next_crf — tingnan ang capex-series.sql)
+async function cxNextCrf(yy) {
+  var res = await fetch(erpUrl('rpc/erp_capex_next_crf'), { method: 'POST', headers: erpHeaders(), body: JSON.stringify({ p_yy: yy }) });
+  if (!res.ok) throw new Error('CRF series error ' + res.status + ' — patakbuhin ang capex-series.sql sa Supabase');
+  var v = await res.json(); if (v == null || isNaN(Number(v))) throw new Error('Bad CRF series value');
+  return Number(v);
+}
 async function cxNextNo(key) {
   var res = await fetch(erpUrl('rpc/erp_next_series'), { method: 'POST', headers: erpHeaders(), body: JSON.stringify({ p_key: key }) });
   if (!res.ok) throw new Error('Series error ' + res.status + ' — did you run capex.sql?');
@@ -584,12 +591,12 @@ function cxPadAttach(cv, hintEl) {
 // Ipinapakita ang tamang bahagi: naka-save na pirma / pad / "walang pirma"
 function cxReqSigRender(r) {
   var form = !!(CX.perm && CX.perm.form), ex = _rs.existing = (r && r.requester_signature) || '';
-  var showSaved = !!ex && !_rs.redo, showPad = form && (!ex || _rs.redo);
+  var showSaved = !!ex, showPad = form && !r;   // pirma ng requester: sa paggawa lang; hindi na mapapalitan
   cxId('rqSigSaved').style.display = showSaved ? '' : 'none';
   if (showSaved) cxId('rqSigImg').src = ex;
-  cxId('rqSigRedo').style.display = (showSaved && form) ? '' : 'none';
+  cxId('rqSigRedo').style.display = 'none';
   cxId('rqSigPad').style.display = showPad ? '' : 'none';
-  cxId('rqSigNone').style.display = (!ex && !form) ? '' : 'none';
+  cxId('rqSigNone').style.display = (!ex && !!r) ? '' : 'none';
   var saved = ''; try { saved = localStorage.getItem(cxSigKey()) || ''; } catch (e) {}
   cxId('rqSigUseSaved').style.display = saved ? '' : 'none'; cxId('rqSigSave').checked = false;
   cxId('rqSigBlock').querySelectorAll('button,input').forEach(function (e) { if (e.id !== 'rqSigRedo') e.disabled = !form; });
@@ -618,7 +625,8 @@ function cxApplyReqPerms(r) {
   var wh = cxCanEdit(), mine = !!r && cxIsMine(r);
   var started = !!(r && (r.dept_approved_at || r.am_approved_at || r.top_approved_at)), pend = !!r && r.status === 'PENDING';
   // once the first approver has signed, the content is frozen (what was e-signed must not change afterwards)
-  var form = (wh && !(pend && started) && !(r && r.status === 'REJECTED')) || (cxIsReqRole() && (!r || (mine && pend && !started)));
+  var turn = !!r && pend && cxCanApprove(r);   // approver na siya ang turn: puwedeng mag-edit (mabubura ang naunang pirma kapag nag-save)
+  var form = (wh && !(pend && started) && !(r && r.status === 'REJECTED')) || (cxIsReqRole() && !r) || turn;   // requester: sa paggawa lang, hindi na maie-edit pagkatapos
   var track = wh && !!r && ['PENDING', 'REJECTED'].indexOf(r.status) === -1;
   CX.perm = { form: form, proc: false, wh: wh, track: track };
   Array.prototype.forEach.call(cxId('rqPaneForm').querySelectorAll('input,select,textarea,button'), function (e) { e.disabled = !form; });
@@ -735,23 +743,31 @@ async function cxSaveReq() {
   }
   if (!CX.perm.wh) {   // employee: only what the form itself asks; a new request always starts as PENDING for the Asset Manager
     ['checked_by', 'noted_by', 'approved_by', 'date_approved', 'date_sent_proc', 'prf_no', 'remarks'].forEach(function (k) { delete head[k]; });
-    head.requested_by = cxNorm(CX.full) || head.requested_by;
+    if (!CX.editReq) head.requested_by = cxNorm(CX.full) || head.requested_by;
   }
   var btn = cxId('rqSaveBtn'); btn.disabled = true;
   try {
     var r = CX.editReq, id;
     if (r) {
       head.updated_at = new Date().toISOString();
+      if (r.status === 'PENDING' && (r.dept_approved_at || r.am_approved_at || r.top_approved_at)) {
+        if (!confirm('May pumirma na sa request na ito.\n\nKapag na-save ang pagbabago, MABUBURA ang mga naunang pirma ng approver at kailangang pumirma ulit mula sa umpisa (Department Manager).\n\nIpagpatuloy?')) return;
+        CX_STAGES.forEach(function (st) { head[st.at] = null; head[st.by] = null; head[st.name] = null; head[st.sig] = null; });
+      }
       await erpFetch(CX_REQ, 'id=eq.' + r.id, { method: 'PATCH', body: head }); id = r.id;
       var keep = lines.filter(function (l) { return l.id; }).map(function (l) { return l.id; });
       var old = (r.erp_capex_lines || []).map(function (l) { return l.id; }).filter(function (x) { return keep.indexOf(x) === -1; });
       if (old.length) await erpFetch(CX_RL, 'id=in.(' + old.join(',') + ')', { method: 'DELETE' });
     } else {
       var yy = String(new Date(head.date_requested || Date.now()).getFullYear()).slice(2);
-      var n = await cxNextNo('CAPEX-' + yy);
-      head.crf_no = yy + '-' + String(n).padStart(4, '0'); head.created_by = cxUser() || null;
+      head.created_by = cxUser() || null;
       if (cxIsReqRole()) head.requested_by_user = CX.user || null;
-      var res = await erpFetch(CX_REQ, '', { method: 'POST', body: head });
+      var res, tries = 0;
+      for (;;) {   // kung sabay na nag-save ang dalawa at nagkapareho ng numero, kukuha ulit ng bago
+        head.crf_no = yy + '-' + String(await cxNextCrf(yy)).padStart(4, '0');
+        try { res = await erpFetch(CX_REQ, '', { method: 'POST', body: head }); break; }
+        catch (e) { if (++tries < 3 && /409|23505|duplicate|unique/i.test(String(e && e.message || e))) continue; throw e; }
+      }
       id = res && res[0] && res[0].id; if (!id) throw new Error('No id returned');
     }
     for (var i = 0; i < lines.length; i++) {
@@ -768,9 +784,12 @@ async function cxSaveReq() {
 async function cxDeleteReq(id) {
   if (!cxCanEdit()) return;
   var r = CX.reqs.filter(function (x) { return Number(x.id) === Number(id); })[0]; if (!r) return;
-  if (!confirm('I-delete ang CAPEX request ' + (r.crf_no || '') + ' (' + (r.requested_by || '') + ')?\n\nAng CRF number ay hindi na magagamit ulit.')) return;
-  try { await erpFetch(CX_REQ, 'id=eq.' + id, { method: 'PATCH', body: { is_deleted: true, updated_at: new Date().toISOString() } }); cxToast('Deleted'); cxLoad(); }
-  catch (e) { cxToast('Failed: ' + (e && e.message || e)); }
+  var free = r.status === 'PENDING' && !r.dept_approved_at && !r.am_approved_at && !r.top_approved_at;   // wala pang pumirma → walang nakapag-print/nakakita ng approval
+  if (!confirm('I-delete ang CAPEX request ' + (r.crf_no || '') + ' (' + (r.requested_by || '') + ')?\n\n' + (free ? 'Wala pang pumirma, kaya ang CRF number ay magagamit ulit ng susunod na request.' : 'May pumirma/na-process na — ang CRF number ay hindi na magagamit ulit.'))) return;
+  var body = { is_deleted: true, updated_at: new Date().toISOString() };
+  if (free) { body.deleted_crf_no = r.crf_no; body.crf_no = 'DEL-' + r.crf_no + '-' + r.id; }
+  try { await erpFetch(CX_REQ, 'id=eq.' + id, { method: 'PATCH', body: body }); cxToast('Deleted'); cxLoad(); }
+  catch (e) { cxToast('Failed: ' + (e && e.message || e) + ' — nagawa na ba ang capex-series.sql?'); }
 }
 function cxPrintFromModal() {
   var head = cxReqHeadFromForm(); head.crf_no = CX.editReq ? CX.editReq.crf_no : '';
