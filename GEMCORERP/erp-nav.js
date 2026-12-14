@@ -395,6 +395,14 @@
           roles: ['warehouse', 'production', 'engineering', 'logistics', 'qc', 'qcas', 'hr', 'gpiivm', 'procurement', 'finance', 'management', 'dev']
         },
         {
+          id: 'system-docs',
+          label: 'System Documentation',
+          icon: 'bi-journal-richtext',
+          href: 'system-docs.html',
+          roles: ['warehouse', 'management', 'dev'],
+          adminOnly: true
+        },
+        {
           id: 'about',
           label: 'About GEMCOR ERP',
           icon: 'bi-info-circle',
@@ -441,6 +449,7 @@
     'usage-entry': 'Usage Entry',
     'process-history': 'Process History',
     'warehouse-kpi': 'Warehouse KPI',
+    'system-docs': 'System Documentation',
     'chat': 'Messages',
     'my-requests': 'My Requests',
     'new-mrif': 'New MRIF — With JO',
