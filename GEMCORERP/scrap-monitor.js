@@ -28,6 +28,9 @@ function scCanEdit() { return SC_EDIT_ROLES.indexOf(SC.role) !== -1; }
 function scCanAr() { return SC_AR_ROLES.indexOf(SC.role) !== -1; }
 function scIsNewAr(s) { return !!(s.ar_added_at && SC.role === 'warehouse' && Date.now() - new Date(s.ar_added_at).getTime() < 7 * 86400000); }
 function scIso(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+// Bending cost: kapag bumili ang employee ng scrap at pinabend din ito. Amount = bilang ng bend (Quantity) × presyo kada bend.
+var SC_BEND_RATE = 10;   // default ₱ kada bend — palitan dito kung magbago ang rate
+function scIsBend(c) { return /^bending\b/i.test(String(c || '').trim()); }
 function scNorm(s) { return String(s || '').trim().replace(/\s+/g, ' '); }
 function scId(id) { return document.getElementById(id); }
 function scToast(msg) {
@@ -222,7 +225,7 @@ function scRenderSales() {
   body.innerHTML = list.map(function (s) {
     var t = scSaleTotals(s); tk += t.kg; ta += t.amt;
     var items = s.erp_scrap_sale_lines.map(function (l) {
-      return '<span class="sc-chip">' + scEsc(scNorm(l.scrap_class)) + (Number(l.weight_kg) > 0 ? ' · ' + scKg(l.weight_kg) + ' kg' : '') + '</span>';
+      return '<span class="sc-chip">' + scEsc(scNorm(l.scrap_class)) + (scIsBend(l.scrap_class) ? ' · ' + scKg(l.quantity) + ' bends' : (Number(l.weight_kg) > 0 ? ' · ' + scKg(l.weight_kg) + ' kg' : '')) + '</span>';
     }).join(' ');
     return '<tr>' +
       '<td class="text-nowrap"><b>' + (s.ssf_no != null ? 'SSF-' + scEsc(s.ssf_no) : '—') + '</b></td>' +
@@ -274,16 +277,24 @@ function scOpenForm(id) {
 function scAddLine(l) {
   l = l || {};
   var tr = document.createElement('tr');
-  var manual = l.id && Number(l.amount) > 0 && Math.abs(Number(l.weight_kg || 0) * Number(l.price_per_kg || 0) - Number(l.amount)) > 0.5;
+  var bend = scIsBend(l.scrap_class), base = bend ? Number(l.quantity || 0) : Number(l.weight_kg || 0);
+  var manual = l.id && Number(l.amount) > 0 && Math.abs(base * Number(l.price_per_kg || 0) - Number(l.amount)) > 0.5;
   tr.setAttribute('data-manual', manual ? '1' : '');
   tr.innerHTML =
     '<td><input type="text" class="form-control form-control-sm l-cls" list="scClassList" placeholder="Scrap description" value="' + scEsc(l.scrap_class || '') + '" onchange="scLineClassChanged(this)"></td>' +
-    '<td><input type="number" class="form-control form-control-sm l-qty" min="0" step="any" value="' + (l.quantity == null ? '' : l.quantity) + '"></td>' +
+    '<td><input type="number" class="form-control form-control-sm l-qty" min="0" step="any" value="' + (l.quantity == null ? '' : l.quantity) + '" oninput="scLineCalc(this)" ' + (bend ? 'placeholder="no. of bends"' : '') + '></td>' +
     '<td><input type="number" class="form-control form-control-sm l-w" min="0" step="any" value="' + (l.weight_kg ? l.weight_kg : '') + '" oninput="scLineCalc(this)"></td>' +
-    '<td><input type="number" class="form-control form-control-sm l-p" min="0" step="any" value="' + (l.price_per_kg ? l.price_per_kg : '') + '" oninput="scLineCalc(this)"></td>' +
+    '<td><input type="number" class="form-control form-control-sm l-p" min="0" step="any" ' + (bend ? 'placeholder="₱ per bend" ' : '') + 'value="' + (l.price_per_kg ? l.price_per_kg : '') + '" oninput="scLineCalc(this)"></td>' +
     '<td><input type="number" class="form-control form-control-sm l-a" min="0" step="any" value="' + (l.amount ? l.amount : '') + '" oninput="scLineAmountTyped(this)"></td>' +
     '<td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger py-0 px-1" title="Remove row" onclick="scRemoveLine(this)"><i class="bi bi-x-lg"></i></button></td>';
   scId('scLines').appendChild(tr);
+}
+function scAddBending() {   // idagdag ang bending cost row (Quantity = bilang ng bend, Price = ₱ kada bend)
+  scAddLine({ scrap_class: 'Bending cost', price_per_kg: SC_BEND_RATE });
+  var tr = scId('scLines').lastElementChild; tr.querySelector('.l-qty').focus();
+  var first = scId('scLines').firstElementChild;   // tanggalin ang walang lamang unang row kung wala pang ibang laman
+  if (first && first !== tr && !first.querySelector('.l-cls').value && !first.querySelector('.l-w').value && !first.querySelector('.l-a').value) first.remove();
+  scCalcTotals();
 }
 function scRemoveLine(btn) {
   var tb = scId('scLines'); btn.closest('tr').remove();
@@ -293,12 +304,15 @@ function scRemoveLine(btn) {
 function scLineClassChanged(inp) {
   var tr = inp.closest('tr'), p = tr.querySelector('.l-p');
   var lp = SC.lastPrice[scNorm(inp.value).toLowerCase()];
-  if (lp && !p.value) { p.value = lp; scLineCalc(p); }       // prefill last price used for this class
+  if (scIsBend(inp.value) && !p.value) p.value = lp || SC_BEND_RATE;   // bending: default rate kada bend
+  else if (lp && !p.value) p.value = lp;                                // prefill last price used for this class
+  scLineCalc(p);
 }
 function scLineCalc(inp) {
   var tr = inp.closest('tr');
   if (!tr.getAttribute('data-manual')) {
-    var w = parseFloat(tr.querySelector('.l-w').value) || 0, p = parseFloat(tr.querySelector('.l-p').value) || 0;
+    var bend = scIsBend(tr.querySelector('.l-cls').value);
+    var w = parseFloat(tr.querySelector(bend ? '.l-qty' : '.l-w').value) || 0, p = parseFloat(tr.querySelector('.l-p').value) || 0;   // bending = bends × rate; scrap = kg × price
     tr.querySelector('.l-a').value = (w * p) ? Math.round(w * p * 100) / 100 : '';
   }
   scCalcTotals();
@@ -318,7 +332,7 @@ function scReadLines() {
     var c = scNorm(tr.querySelector('.l-cls').value);
     var w = parseFloat(tr.querySelector('.l-w').value) || 0, p = parseFloat(tr.querySelector('.l-p').value) || 0;
     var a = parseFloat(tr.querySelector('.l-a').value), q = tr.querySelector('.l-qty').value;
-    if (isNaN(a)) a = Math.round(w * p * 100) / 100;
+    if (isNaN(a)) a = Math.round((scIsBend(c) ? (parseFloat(q) || 0) : w) * p * 100) / 100;
     if (!c && !w && !a) return;                       // skip blank rows
     // keep one spelling/casing per class
     var known = scAllClasses().filter(function (k) { return k.toLowerCase() === c.toLowerCase(); })[0];
@@ -463,7 +477,7 @@ function scBuildPrintHtml(s, logoUrl) {
   var val = function (v) { return v ? scEsc(v) : blank; };
   // only the lines that have a value (no fixed 8 rows), then one spacer row so the total is not glued to the last item
   var rows = (s.erp_scrap_sale_lines || []).filter(function (l) { return scNorm(l.scrap_class) || Number(l.amount) || Number(l.weight_kg) || Number(l.quantity); }).map(function (l) {
-    return '<tr><td>' + scEsc(scNorm(l.scrap_class)) + '</td><td class="n">' + (l.quantity == null ? '' : scKg(l.quantity)) + '</td><td class="n">' + (Number(l.weight_kg) ? scKg(l.weight_kg) : '') +
+    return '<tr><td>' + scEsc(scNorm(l.scrap_class)) + (scIsBend(l.scrap_class) ? ' (per bend)' : '') + '</td><td class="n">' + (l.quantity == null ? '' : scKg(l.quantity)) + '</td><td class="n">' + (Number(l.weight_kg) ? scKg(l.weight_kg) : '') +
       '</td><td class="n">' + (Number(l.price_per_kg) ? scPeso(l.price_per_kg) : '') + '</td><td class="n">' + scPeso(l.amount) + '</td></tr>';
   }).join('');
   rows += '<tr class="sp"><td colspan="5">&nbsp;</td></tr>';

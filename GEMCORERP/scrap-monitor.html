@@ -185,7 +185,8 @@
           </table>
         </div>
         <button type="button" class="btn btn-sm btn-outline-primary mb-1" onclick="scAddLine()"><i class="bi bi-plus-lg"></i> Add row</button>
-        <div class="form-text mb-3">Amount = weight × price. Para sa lump-sum (hal. Defective Breakers), i-type na lang ang Amount.</div>
+        <button type="button" class="btn btn-sm btn-outline-secondary mb-1" onclick="scAddBending()" title="Para sa scrap na ipinabend ng bumili"><i class="bi bi-wrench-adjustable"></i> Add bending cost</button>
+        <div class="form-text mb-3">Amount = weight × price. Para sa lump-sum (hal. Defective Breakers), i-type na lang ang Amount.<br>Bending cost: <b>Quantity</b> = bilang ng bend, <b>Price</b> = ₱ kada bend (default ₱10), Amount = bends × price. Kasama ito sa Total.</div>
 
         <div class="row g-3 mb-3">
           <div class="col-md-6"><label class="form-label small fw-bold" for="fDisposed">Disposed By</label><input type="text" id="fDisposed" class="form-control" maxlength="80"></div>
