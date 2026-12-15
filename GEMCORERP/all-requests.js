@@ -467,11 +467,25 @@ async function allRequestsRender() {
 
 // ── SORT: series number ng doc no. (hal. MRIF0022707-fabrication → 22707) o petsa; desc = pinakabago muna ──
 function arSeriesNo(docNo) { var m = /(\d+)/.exec(String(docNo || '')); return m ? parseInt(m[1], 10) : -1; }
+// NEW = PENDING na doc na na-file sa nakaraang AR_NEW_HOURS oras. Naka-pin sa taas ng "Latest first" para agad makita ng warehouse
+// (ang series no. ay magkakahiwalay kada doc type, kaya ang bagong MRS0048 ay napupunta sa dulo kung series lang ang basehan).
+var AR_NEW_HOURS = 48;
+function arIsNewDoc(d) {
+  if (!d || String(d.status || '').toUpperCase() !== 'PENDING' || !d.created_at) return false;
+  var t = Date.parse(d.created_at);
+  return !isNaN(t) && (Date.now() - t) >= 0 && (Date.now() - t) < AR_NEW_HOURS * 3600000;
+}
 function allRequestsSortDocs(arr) {
   var dir = _allRequests.sortDir === 'asc' ? 1 : -1, byDate = _allRequests.sortField === 'date';
+  var pinNew = _allRequests.sortDir !== 'asc';   // "Oldest first" = walang pin
   var ts = function(d) { var t = d.created_at ? Date.parse(d.created_at) : 0; return isNaN(t) ? 0 : t; };
   arr.sort(function(a, b) {
     var c;
+    if (pinNew) {
+      var na = arIsNewDoc(a), nb = arIsNewDoc(b);
+      if (na !== nb) return na ? -1 : 1;
+      if (na && nb) return ts(b) - ts(a) || arSeriesNo(b.doc_no) - arSeriesNo(a.doc_no);   // pinakabago muna sa mga NEW
+    }
     if (byDate) c = ts(a) - ts(b) || arSeriesNo(a.doc_no) - arSeriesNo(b.doc_no);
     else c = arSeriesNo(a.doc_no) - arSeriesNo(b.doc_no) || ts(a) - ts(b);
     return (c || String(a.doc_no || '').localeCompare(String(b.doc_no || ''))) * dir;
@@ -567,7 +581,7 @@ function allRequestsRenderNow() {
     var canEditDoc = (localStorage.getItem('ivm_userRole') === 'warehouse') && (statusUpper === 'PENDING' || statusUpper === 'PARTIAL' || (statusUpper === 'COMPLETED' && typeUpper === 'MRIF'));
     
     html += '<tr' + (arIsMine(d.doc_no) ? ' class="ar-mine"' : '') + '>' +
-      '<td><code>' + erpEsc(d.doc_no) + '</code>' + arPrintBadge(d.doc_no) + '</td>' +
+      '<td><code>' + erpEsc(d.doc_no) + '</code>' + (arIsNewDoc(d) ? ' <span title="Bagong request (huling ' + AR_NEW_HOURS + ' oras), naghihintay pa" style="display:inline-block;font-size:0.66rem;font-weight:800;letter-spacing:.04em;padding:1px 7px;border-radius:999px;background:#16a34a;color:#fff;vertical-align:middle;">NEW</span>' : '') + arPrintBadge(d.doc_no) + '</td>' +
       '<td>' + erpEsc(dateStr) + '</td>' +
       '<td>' + erpEsc(d.requestor || '—') + '</td>' +
       '<td>' + erpEsc(d.department || '—') + '</td>' +

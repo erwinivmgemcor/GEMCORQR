@@ -2,7 +2,7 @@
 // GEMCOR ERP — Scrap Monitoring (v2.0)
 // Follows the paper SCRAP SELLING FORM (SSF): one sale = SSF No., date, buyer,
 // lines (scrap description / quantity / weight kg / price / amount), disposed by,
-// approved by, payment received by (Finance) and AR No.
+// approved by, payment received by and AR No. (AR No. is entered by Warehouse).
 // Tables: erp_scrap_sales + erp_scrap_sale_lines (see scrap-monitor.sql).
 // Never touches stock / cost / transactions.
 // ============================================================
@@ -10,7 +10,7 @@
 var SC_SALES = 'erp_scrap_sales';
 var SC_LINES = 'erp_scrap_sale_lines';
 var SC_EDIT_ROLES = ['warehouse', 'management'];   // who may create / edit / delete the Scrap Selling Form
-var SC_AR_ROLES = ['finance'];       // who attaches the AR No. (Finance issues the receipt, then warehouse is notified)
+var SC_AR_ROLES = ['warehouse'];     // who attaches the AR No. — Warehouse lang (hindi na Finance)
 
 // Standard classes (same names as the 2026 Excel log). Any other class typed in is kept and shows up too.
 var SC_CLASSES = ['BI/GI', 'Stainless Steel', 'Busbar', 'Busbar Drilling', 'Wire Scrap', 'Aluminum',
@@ -26,7 +26,6 @@ function scKg(n) { return Number(n || 0).toLocaleString('en-US', { maximumFracti
 function scUser() { return localStorage.getItem('ivm_userFullname') || localStorage.getItem('ivm_username') || ''; }
 function scCanEdit() { return SC_EDIT_ROLES.indexOf(SC.role) !== -1; }
 function scCanAr() { return SC_AR_ROLES.indexOf(SC.role) !== -1; }
-function scIsNewAr(s) { return !!(s.ar_added_at && SC.role === 'warehouse' && Date.now() - new Date(s.ar_added_at).getTime() < 7 * 86400000); }
 function scIso(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 // Bending cost: kapag bumili ang employee ng scrap at pinabend din ito. Amount = bilang ng bend (Quantity) × presyo kada bend.
 var SC_BEND_RATE = 10;   // default ₱ kada bend — palitan dito kung magbago ang rate
@@ -52,7 +51,7 @@ function scSaleTotals(s) {
 document.addEventListener('DOMContentLoaded', function () {
   SC.role = (localStorage.getItem('ivm_userRole') || '').toLowerCase();
   if (!scCanEdit()) { var b = scId('scNewBtn'); if (b) b.style.display = 'none'; }
-  if (scCanAr()) {            // Finance lands on the list of sales still waiting for an AR No.
+  if (scCanAr()) {            // Warehouse lands on the list of sales still waiting for an AR No.
     scId('scArSel').value = 'pending';
     scSetTab('sales');
   }
@@ -234,7 +233,7 @@ function scRenderSales() {
       '<td>' + items + '</td>' +
       '<td class="num">' + scKg(t.kg) + '</td>' +
       '<td class="num">' + scPeso(t.amt) + '</td>' +
-      '<td>' + (s.ar_no ? '<span class="sc-ar ok" title="' + scEsc(s.ar_added_by ? 'Attached by ' + s.ar_added_by + (s.ar_added_at ? ' · ' + scFmtDate(String(s.ar_added_at).slice(0, 10)) : '') : '') + '">AR No. ' + scEsc(s.ar_no) + '</span>' + (scIsNewAr(s) ? ' <span class="sc-new">NEW</span>' : '') : '<span class="sc-ar pend">Pending</span>') + '</td>' +
+      '<td>' + (s.ar_no ? '<span class="sc-ar ok" title="' + scEsc(s.ar_added_by ? 'Attached by ' + s.ar_added_by + (s.ar_added_at ? ' · ' + scFmtDate(String(s.ar_added_at).slice(0, 10)) : '') : '') + '">AR No. ' + scEsc(s.ar_no) + '</span>' : '<span class="sc-ar pend">Pending</span>') + '</td>' +
       '<td class="text-center text-nowrap">' +
         '<button class="btn btn-sm btn-outline-secondary py-0 px-1" title="View / Print form" onclick="scPrint(' + Number(s.id) + ')"><i class="bi bi-printer"></i></button>' +
         (scCanAr() ? ' <button class="btn btn-sm ' + (s.ar_no ? 'btn-outline-success' : 'btn-success') + ' py-0 px-2" title="' + (s.ar_no ? 'Edit AR No.' : 'Attach AR No.') + '" onclick="scOpenAr(' + Number(s.id) + ')"><i class="bi bi-receipt"></i> ' + (s.ar_no ? 'Edit AR' : 'Attach AR') + '</button>' : '') +
@@ -358,7 +357,7 @@ async function scSave() {
   var head = {
     ssf_no: ssf === '' ? null : parseInt(ssf, 10), sale_date: date,
     buyer_name: scNorm(scId('fBuyer').value) || null, disposed_by: scNorm(scId('fDisposed').value) || null,
-    approved_by: scNorm(scId('fApproved').value) || null, remarks: scNorm(scId('fRemarks').value) || null   // AR No. / received by belong to Finance (scSaveAr)
+    approved_by: scNorm(scId('fApproved').value) || null, remarks: scNorm(scId('fRemarks').value) || null   // AR No. / received by are filled in by Warehouse via scSaveAr
   };
   var btn = scId('scSaveBtn'); btn.disabled = true;
   try {
@@ -391,7 +390,7 @@ async function scSave() {
 }
 
 // ═══════════════════════════════════════════════════════════
-// FINANCE — attach the AR No. (warehouse gets a notification once it is saved)
+// WAREHOUSE — attach the AR No. (Finance no longer handles this)
 // ═══════════════════════════════════════════════════════════
 function scOpenAr(id) {
   if (!scCanAr()) return;
@@ -412,22 +411,22 @@ function scOpenAr(id) {
 }
 
 async function scSaveAr() {
-  if (!scCanAr()) return scToast('Finance lang ang makakapag-attach ng AR No.');
+  if (!scCanAr()) return scToast('Warehouse lang ang makakapag-attach ng AR No.');
   var s = SC.sales.filter(function (x) { return Number(x.id) === Number(SC.arId); })[0]; if (!s) return;
   var ar = scNorm(scId('arNo').value).replace(/^AR\s*(No\.?)?\s*/i, '');
   var by = scNorm(scId('arBy').value);
   if (!ar) return scToast('Ilagay ang AR No.');
-  if (!by) return scToast('Ilagay ang pangalan ng nag-receive (Finance).');
+  if (!by) return scToast('Ilagay ang pangalan ng nag-receive ng bayad.');
   var dup = SC.sales.filter(function (x) { return x.ar_no && String(x.ar_no).toLowerCase() === ar.toLowerCase() && Number(x.id) !== Number(s.id); })[0];
   if (dup && !confirm('Ginamit na ang AR No. ' + ar + ' sa SSF-' + dup.ssf_no + '. Ituloy pa rin?')) return;
   var now = new Date().toISOString();
   var body = { ar_no: ar, received_by: by, updated_at: now };
-  if (String(s.ar_no || '') !== ar) { body.ar_added_by = by; body.ar_added_at = now; }   // a new / changed AR No. notifies warehouse again
+  if (String(s.ar_no || '') !== ar) { body.ar_added_by = scUser() || by; body.ar_added_at = now; }   // sino at kailan inilagay ang AR No.
   var btn = scId('arSaveBtn'); btn.disabled = true;
   try {
     await erpFetch(SC_SALES, 'id=eq.' + encodeURIComponent(s.id), { method: 'PATCH', body: body });
     bootstrap.Modal.getOrCreateInstance(scId('scArModal')).hide();
-    scToast('✅ AR No. ' + ar + ' attached — makikita ito ng warehouse');
+    scToast('✅ AR No. ' + ar + ' attached');
     await scLoad();
   } catch (e) {
     console.error('[ScrapMonitor] AR', e);
@@ -525,7 +524,7 @@ function scBuildPrintHtml(s, logoUrl) {
     '<div><div class="lbl">Name</div><div class="line">' + blank + '</div></div>' +
     '<div><div class="lbl">Signature</div><div class="line">' + blank + '</div></div>' +
     '<div style="flex:0 0 62px"><div class="lbl">Date</div><div class="line">' + blank + '</div></div></div></div>' +
-    '<div class="fin"><div class="h">PAYMENT RECEIVED BY (FINANCE)</div><div class="b">' +
+    '<div class="fin"><div class="h">PAYMENT RECEIVED BY</div><div class="b">' +
     '<div><div class="lbl">Name</div><div class="line">' + val(s.received_by) + '</div></div>' +
     '<div><div class="lbl">Signature / Date</div><div class="line">' + blank + '</div></div>' +
     '<div style="flex:0 0 62px"><div class="lbl">AR No.</div><div class="line ar">' + val(s.ar_no) + '</div></div></div></div></div>' +
@@ -549,7 +548,7 @@ function scPrint(id) {
 // ═══════════════════════════════════════════════════════════
 function scExport() {
   var q = function (v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; };
-  var rows = [['Date', 'SSF No.', 'Buyer', 'Scrap Description', 'Quantity', 'Weight (kg)', 'Price', 'Amount', 'AR No.', 'Disposed By', 'Approved By', 'Received By (Finance)']];
+  var rows = [['Date', 'SSF No.', 'Buyer', 'Scrap Description', 'Quantity', 'Weight (kg)', 'Price', 'Amount', 'AR No.', 'Disposed By', 'Approved By', 'Received By']];
   (SC.view || scYearSales()).slice().sort(function (a, b) { return String(a.sale_date).localeCompare(String(b.sale_date)); }).forEach(function (s) {
     s.erp_scrap_sale_lines.forEach(function (l) {
       rows.push([String(s.sale_date).slice(0, 10), s.ssf_no == null ? '' : 'SSF-' + s.ssf_no, s.buyer_name || '', scNorm(l.scrap_class), l.quantity == null ? '' : l.quantity,

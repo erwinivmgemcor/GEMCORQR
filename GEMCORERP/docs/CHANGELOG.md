@@ -2,6 +2,27 @@
 
 Every change or addition to the system is recorded here, newest first. Each entry lists what changed, why it matters, the files to upload, and any SQL to run in the Supabase SQL Editor. Release numbers: a new feature raises the release by 0.1, a fix by 0.01. IDs (CL-nnn) are permanent.
 
+## [1.4.0] - 2026-12-15
+
+### Changed
+- **CL-013 · Scrap Monitoring: AR No. is now entered by Warehouse, not Finance.** The **Attach AR / Edit AR** button, the AR No. form and the "Waiting for AR No." landing list now belong to the Warehouse role. Finance keeps view-only access to the page and can no longer save an AR No. (the read-only guard no longer makes an exception for Finance). Because Warehouse enters the AR No. themselves, the bell alert "AR No. attached", the green NEW tag next to the AR No., and the "Finance" wording in the form, the printed Scrap Selling Form ("Payment received by") and the Excel export were removed. "Attached by" now records the logged-in user.
+  - Why: the responsibility for the AR No. moved from Finance to Warehouse.
+  - Files: `scrap-monitor.js`, `scrap-monitor.html`, `erp-guard.js`, `notifications.js`
+  - SQL: none required. If the Supabase database has a rule or policy that only lets the Finance role update `erp_scrap_sales`, or a trigger that notifies Warehouse when an AR No. is saved (`scrap-monitor-ar-notify.sql`), review it so Warehouse can save the AR No.
+
+### Fixed
+- **CL-012 · All Requests: new requests now show at the top.** The list was ordered by document series number, and each document type has its own numbering, so a brand-new MRS (for example MRS0048) fell below older MRIFs (MRIF0022698). Pending requests filed in the last 48 hours are now pinned to the top of **Latest first**, newest first, and carry a green **NEW** tag in the Doc No. column. Everything below them keeps the chosen sort (Series No. or Date). **Oldest first** is not pinned. The window is set in one place, `AR_NEW_HOURS` at the top of the sort section of `all-requests.js`.
+  - Why: warehouse staff must see new requests immediately without scrolling.
+  - Files: `all-requests.js`
+
+## [1.3.0] - 2026-12-15
+
+### Added
+- **CL-011 · Scrap Selling Form: bending cost.** When an employee buys scrap and also has it bent, the form now has an **Add bending cost** button. The row takes the number of bends in Quantity and the rate per bend in Price (default ₱10), and Amount is bends × rate, for example 12 bends × ₱10 = ₱120. The amount is included in the total, in the amount in words, in the printed form (shown as "Bending cost (per bend)") and in the sales list.
+  - Why: bending is a service charged on top of the scrap, and it was not possible to record it on the form.
+  - Files: `scrap-monitor.js`, `scrap-monitor.html`
+  - The default rate is set in one place, `SC_BEND_RATE` at the top of `scrap-monitor.js`.
+
 ## [1.2.0] - 2026-12-14
 
 ### Added

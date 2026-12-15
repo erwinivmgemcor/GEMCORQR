@@ -90,8 +90,8 @@
         try {
           var url = (typeof input === 'string') ? input : (input && input.url) || '';
           var m = ((init && init.method) || (input && input.method) || 'GET').toUpperCase();
-          // Scrap Monitoring: Finance may only PATCH a sale (to attach the AR No.) — no create / delete
-          var scrapAr = _getCurrentPage() === 'scrap-monitor.html' && m === 'PATCH' && /\/rest\/v1\/erp_scrap_sales\?id=eq\.\d+/.test(url);
+          // Scrap Monitoring: AR No. is now entered by Warehouse (a full-access role), so no read-only exception is needed here anymore
+          var scrapAr = false;
           // CAPEX: an approver's decision is a PATCH on the request + a POST to the approval log (the database enforces the order Dept Manager -> Asset Manager -> Top Management). No create / delete.
           var capexPatch = _getCurrentPage() === 'capex.html' && ((m === 'PATCH' && /\/rest\/v1\/erp_capex_(requests|lines|settings)\?/.test(url)) || (m === 'POST' && /\/rest\/v1\/erp_capex_approvals(\?|$)/.test(url)));
           // ASSET MANAGEMENT: Finance may update asset details (PATCH on erp_items) — no create / delete
@@ -113,7 +113,7 @@
       document.addEventListener('DOMContentLoaded', function() {
         var b = document.createElement('div');
         b.className = 'erp-readonly-badge';
-        b.textContent = _getCurrentPage() === 'tickets.html' ? role.toUpperCase() + ' · can report & reply only' : (role === 'management' || role === 'dev') ? 'VIEW ONLY · ' + role.toUpperCase() : _getCurrentPage() === 'scrap-monitor.html' ? role.toUpperCase() + ' · AR No. entry only' : (_getCurrentPage() === 'fixed-assets.html' ? role.toUpperCase() + ' · asset details update only' : _getCurrentPage() === 'capex.html' ? role.toUpperCase() + ' · PRF / PO entry & approval only' : (_getCurrentPage() === 'tickets.html' ? role.toUpperCase() + ' · can report & reply only' : 'READ-ONLY · ' + role.toUpperCase()));
+        b.textContent = _getCurrentPage() === 'tickets.html' ? role.toUpperCase() + ' · can report & reply only' : (role === 'management' || role === 'dev') ? 'VIEW ONLY · ' + role.toUpperCase() : _getCurrentPage() === 'scrap-monitor.html' ? role.toUpperCase() + ' · VIEW ONLY' : (_getCurrentPage() === 'fixed-assets.html' ? role.toUpperCase() + ' · asset details update only' : _getCurrentPage() === 'capex.html' ? role.toUpperCase() + ' · PRF / PO entry & approval only' : (_getCurrentPage() === 'tickets.html' ? role.toUpperCase() + ' · can report & reply only' : 'READ-ONLY · ' + role.toUpperCase()));
         document.body.appendChild(b);
       });
     } catch (e) {}

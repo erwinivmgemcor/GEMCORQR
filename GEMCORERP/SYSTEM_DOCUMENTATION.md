@@ -1,7 +1,7 @@
 # GEMCOR ERP — System Documentation
 
 **Productivity Cup 2026 entry** · Reference: Memorandum GPI-HRD-45-26
-**Release:** 1.3.0 · **Last updated:** 2026-12-15 · Every change is recorded in [CHANGELOG.md](CHANGELOG.md)
+**Release:** 1.4.0 · **Last updated:** 2026-12-15 · Every change is recorded in [CHANGELOG.md](CHANGELOG.md)
 **System owner and developer:** Erwin Sister, Inventory Management Team, Greenmetal Electric Manufacturing Corp. (GEMCOR)
 
 ## 1. Executive Summary
@@ -101,7 +101,7 @@ flowchart TD
 | Production, Engineering, Logistics, QC | File own MRIF/MRS requests and follow them in My Requests |
 | QCAS, HR, GPI-IVM | Request users; together with the roles above they can file CAPEX requests |
 | Procurement | Works from receiving and PRF monitoring |
-| Finance | Works from MRIF monitoring |
+| Finance | Works from MRIF monitoring; views Scrap Monitoring (view only) |
 | Management | Business-wide view, dashboards, approvals |
 | Dev (IT) | Technical and administration pages |
 
@@ -117,7 +117,7 @@ Each role lands on its own home page, and an access guard restricts pages by rol
 | MRR — Receiving | Record received materials, with JO-less manual entry, edit and void with reason, transmittal numbers |
 | MRS — Returns | Return materials to the warehouse, verification step, cancel with reason |
 | Replenishment and PRFs | List of items needing purchase, PRF creation, emergency PRF (E-PRF) with acknowledgement |
-| All Requests | One list of every document with status |
+| All Requests | One list of every document with status. Pending requests filed in the last 48 hours are pinned to the top of "Latest first" with a green NEW tag, so Warehouse sees them at once |
 | My Requests | Requester's own dashboard |
 | Edit Requests | Permission workflow for changing submitted documents |
 | SOF Tracker and Project Costing | Track SOFs and compute cost per JO or SOF (MRIF issued minus MRS returned) |
@@ -146,7 +146,7 @@ Each role lands on its own home page, and an access guard restricts pages by rol
 | Asset Management | Fixed asset register by value |
 | CAPEX and Accountability | Capital expenditure requests, approvals, procurement tracking and accountability forms |
 | AR (Acknowledgement Receipt) | Issue and track acknowledgement receipts |
-| Scrap Monitoring | Scrap selling with a printable Scrap Selling Form, including a bending cost line (number of bends × rate per bend) for scrap that the buyer has bent |
+| Scrap Monitoring | Scrap selling with a printable Scrap Selling Form, including a bending cost line (number of bends × rate per bend) for scrap that the buyer has bent. Warehouse enters the AR No. for each sale; Finance has view-only access |
 | Process History | Log of all warehouse activity |
 
 ### 5.4 Administration and support
@@ -231,6 +231,12 @@ MRIF, MRR, MRS, PRF, CAPEX (F-PUR-003b), Accountability Form (F-IVM-006), Acknow
 2. Department Manager, Asset Manager and Top Management sign in order.
 3. Warehouse records PRF, PO, receiving and release; the status follows the work: Approved, For Procurement, Ordered, Delivered.
 4. An Accountability Form is issued to the end user.
+
+**Scrap sale (SSF and AR No.)**
+
+1. Warehouse records the Scrap Selling Form (buyer, scrap lines, optional bending cost, disposed by, approved by).
+2. After payment, Warehouse attaches the AR No. and the name of who received the payment using **Attach AR**.
+3. The sales list shows Pending until an AR No. is attached; the printed form shows the AR No. and the receiver. Finance can view the sales but cannot edit them.
 
 **Inventory count**
 
