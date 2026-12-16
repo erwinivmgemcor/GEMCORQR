@@ -191,6 +191,7 @@ async function lookupJoNo() {
     
     // ✅ Auto-fill SOF# field (readonly)
     var sofEl = document.getElementById('mrifSofNo');
+    if (window.MB) MB.showCard('mrifBudgetCard', _mrifState.sofNo);   // material budget status of this SOF
     if (sofEl && _mrifState.sofNo) {
       sofEl.value = _mrifState.sofNo;
     }
@@ -525,6 +526,12 @@ async function submitMrif() {
     return;
   }
 
+  // MRIF material budget lock (see mrif-budget.js): warning at 90%, locked at 100% until the Plant Manager approves
+  if (window.MB) {
+    var budgetOk = await MB.gate({ sofNo: sofNo, joNo: _mrifState.joNo, department: department, items: validItems });
+    if (!budgetOk) return;
+  }
+
   // Double-submit lock
   var btn = document.getElementById('btnSubmitMrif');
   var originalHtml = btn ? btn.innerHTML : '';
@@ -557,6 +564,7 @@ async function submitMrif() {
     });
     var docNo = created.docNo;
     console.log('[Submit] Doc No:', docNo, created.reusedNumber ? '(reused number)' : '');
+    if (window.MB) MB.noteSubmitted(docNo);
 
     // ═══════════════════════════════════════════════════════════
     // ⚠️ SOF# is REFERENCE ONLY — NO allocation from MRIF
@@ -614,6 +622,7 @@ function resetFormSilent() {
   document.getElementById('mrifJoNo').value = '';
   document.getElementById('mrifGemSoNo').value = '';
   document.getElementById('mrifSofNo').value = '';   // ✅ NEW
+  var bcard = document.getElementById('mrifBudgetCard'); if (bcard) bcard.innerHTML = '';
   document.getElementById('mrifClientName').value = '';
   document.getElementById('mrifProject').value = '';
   document.getElementById('mrifRequestor').value = '';

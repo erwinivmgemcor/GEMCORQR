@@ -183,6 +183,13 @@
           icon: 'bi-cash-coin',
           href: 'project-costing.html',
           roles: ['warehouse', 'finance', 'management', 'dev']
+        },
+        {
+          id: 'mrif-budget',
+          label: 'MRIF Material Budget',
+          icon: 'bi-shield-lock',
+          href: 'mrif-budget.html',
+          roles: ['warehouse', 'finance', 'management', 'dev']
         }
       ]
     },
@@ -323,6 +330,13 @@
           roles: ['production', 'engineering']
         },
         {
+          id: 'mrif-budget',
+          label: 'MRIF Material Budget',
+          icon: 'bi-shield-lock',
+          href: 'mrif-budget.html',
+          roles: ['production', 'engineering', 'logistics', 'qc', 'qcas']
+        },
+        {
           id: 'new-mrif-group',
           label: 'New MRIF — Request',
           icon: 'bi-box-arrow-up-right',
@@ -432,6 +446,7 @@
     'ai-agency': 'Operations Floor',
     'sof-tracker': 'SOF Tracker',
     'project-costing': 'Project Costing',
+    'mrif-budget': 'MRIF Material Budget',
     'plant-monitor': 'Catmon Plant Monitoring',
     'mrif-monitoring': 'MRIF Monitoring',
     'mrr-monitoring': 'MRR Monitoring',

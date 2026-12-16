@@ -322,6 +322,12 @@ async function submitMrif() {
     return;
   }
   
+  // MRIF material budget lock (see mrif-budget.js): warning at 90%, locked at 100% until the Plant Manager approves
+  if (window.MB && sofNo) {
+    var budgetOk = await MB.gate({ sofNo: sofNo, joNo: joNo, department: department, items: validItems });
+    if (!budgetOk) return;
+  }
+
   if (!confirm('Create manual MRIF with ' + validItems.length + ' item(s)?')) return;
   
   _mrifState.isSubmitting = true;
@@ -354,6 +360,7 @@ async function submitMrif() {
     });
     var docNo = created.docNo;
     console.log('[Submit] Doc No:', docNo);
+    if (window.MB) MB.noteSubmitted(docNo);
 
     erpShowToast('✅ Manual MRIF created: ' + docNo, 'success');
     showSuccessModal(docNo);
@@ -392,6 +399,7 @@ function resetFormSilent() {
 
   var sofInput = document.getElementById('mrifSofNo');
   if (sofInput) sofInput.value = ''; // ✅ Tama na ni-reset mo ito, pero baka may ibang field pa
+  var bcard = document.getElementById('mrifBudgetCard'); if (bcard) bcard.innerHTML = '';
   
   var clientInput = document.getElementById('mrifClientName');
   if (clientInput) clientInput.value = '';

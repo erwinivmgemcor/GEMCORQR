@@ -24,6 +24,7 @@
     'chat.html',
     'new-mrs-manual.html',
     'project-costing.html',
+    'mrif-budget.html',  // MRIF Material Budget: status of requests, approval requests (approver decides)
     'block-blast.html',  // Break Room (laro)
     'about.html',        // About / FAQs / Process flow
     'sof-tracker.html',  // SOF Tracker (view-only for production)
@@ -37,10 +38,10 @@
   // Lahat ay may Messaging + (Help: About / Tickets / Break Room). Ang iba ay depende sa departamento.
   var COMMON_PAGES = ['chat.html', 'about.html', 'block-blast.html', 'tickets.html'];
   var DEPT_PAGES = {
-    engineering: ['my-requests.html', 'new-mrif.html', 'new-mrif-manual.html', 'item-catalog.html', 'project-costing.html', 'imported-monitor.html', 'capex.html', 'plant-monitor.html'],
-    logistics:   ['my-requests.html', 'new-mrif.html', 'new-mrif-manual.html', 'item-catalog.html', 'capex.html', 'plant-monitor.html'],
-    qc:          ['my-requests.html', 'new-mrif.html', 'new-mrif-manual.html', 'new-mrs.html', 'new-mrs-manual.html', 'item-catalog.html', 'capex.html', 'plant-monitor.html'],
-    qcas:        ['my-requests.html', 'new-mrif.html', 'new-mrif-manual.html', 'new-mrs.html', 'new-mrs-manual.html', 'item-catalog.html', 'capex.html', 'plant-monitor.html'],
+    engineering: ['my-requests.html', 'new-mrif.html', 'new-mrif-manual.html', 'mrif-budget.html', 'item-catalog.html', 'project-costing.html', 'imported-monitor.html', 'capex.html', 'plant-monitor.html'],
+    logistics:   ['my-requests.html', 'new-mrif.html', 'new-mrif-manual.html', 'mrif-budget.html', 'item-catalog.html', 'capex.html', 'plant-monitor.html'],
+    qc:          ['my-requests.html', 'new-mrif.html', 'new-mrif-manual.html', 'mrif-budget.html', 'new-mrs.html', 'new-mrs-manual.html', 'item-catalog.html', 'capex.html', 'plant-monitor.html'],
+    qcas:        ['my-requests.html', 'new-mrif.html', 'new-mrif-manual.html', 'mrif-budget.html', 'new-mrs.html', 'new-mrs-manual.html', 'item-catalog.html', 'capex.html', 'plant-monitor.html'],
     hr:          ['capex.html'],
     gpiivm:      ['item-catalog.html']
   };
@@ -54,7 +55,7 @@
   // Procurement / Finance: read-only, specific pages only
   var VIEWER_PAGES = {
     procurement: ['mrr-monitoring.html', 'prf-monitor.html', 'capex.html', 'replenishment.html', 'imported-monitor.html', 'plant-monitor.html', 'item-catalog.html', 'chat.html', 'about.html', 'block-blast.html', 'tickets.html'],
-    finance: ['management-dashboard.html', 'mrif-monitoring.html', 'project-costing.html', 'plant-monitor.html', 'scrap-monitor.html', 'fixed-assets.html', 'capex.html', 'item-catalog.html', 'chat.html', 'about.html', 'block-blast.html', 'tickets.html']
+    finance: ['management-dashboard.html', 'mrif-monitoring.html', 'project-costing.html', 'mrif-budget.html', 'plant-monitor.html', 'scrap-monitor.html', 'fixed-assets.html', 'capex.html', 'item-catalog.html', 'chat.html', 'about.html', 'block-blast.html', 'tickets.html']
   };
   var VIEWER_HOME = { procurement: 'mrr-monitoring.html', finance: 'mrif-monitoring.html' };
 
@@ -98,10 +99,13 @@
           var faPatch = _getCurrentPage() === 'fixed-assets.html' && m === 'PATCH' && /\/rest\/v1\/erp_items\?/.test(url);
           // E-PRF: Procurement (read-only role) may ACKNOWLEDGE an emergency PRF — PATCH on prf_documents with the two ack fields only
           var _body = (init && typeof init.body === 'string') ? init.body : '';
+          // MRIF BUDGET: requesters ask for approval and the approver decides (who may decide is checked in the page); plant-monitor comments are open to every role
+          var mbWrite = (m === 'POST' || m === 'PATCH') && /\/rest\/v1\/erp_mrif_budget_(requests|log)/.test(url);
+          var plantCm = (m === 'POST' || m === 'DELETE') && /\/rest\/v1\/erp_plant_comments/.test(url);
           var eprfAck = m === 'PATCH' && /\/rest\/v1\/prf_documents\?id=eq\./.test(url) && /^\{\s*"emergency_ack_by"\s*:\s*"[^"]*"\s*,\s*"emergency_ack_at"\s*:\s*"[^"]*"\s*\}$/.test(_body);
           // TICKETS: any role may file a ticket and comment (POST only). Status changes (PATCH) are Dev-only and Dev is never read-only on tickets.html.
           var ticketPost = m === 'POST' && /\/rest\/v1\/erp_ticket(s|_comments)(\?|$)/.test(url);
-          if (m !== 'GET' && m !== 'HEAD' && m !== 'OPTIONS' && url.indexOf('/rest/v1/') !== -1 && !SAFE.test(url) && !scrapAr && !capexPatch && !faPatch && !eprfAck && !ticketPost) {
+          if (m !== 'GET' && m !== 'HEAD' && m !== 'OPTIONS' && url.indexOf('/rest/v1/') !== -1 && !SAFE.test(url) && !scrapAr && !capexPatch && !faPatch && !eprfAck && !mbWrite && !plantCm && !ticketPost) {
             console.warn('[ERP Guard] Read-only role blocked ' + m + ' ' + url);
             _viewOnlyToast(role);
             return Promise.resolve(new Response(JSON.stringify({ error: 'Read-only access' }), { status: 403, headers: { 'Content-Type': 'application/json' } }));

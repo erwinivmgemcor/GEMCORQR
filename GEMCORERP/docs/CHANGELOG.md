@@ -2,6 +2,16 @@
 
 Every change or addition to the system is recorded here, newest first. Each entry lists what changed, why it matters, the files to upload, and any SQL to run in the Supabase SQL Editor. Release numbers: a new feature raises the release by 0.1, a fix by 0.01. IDs (CL-nnn) are permanent.
 
+## [1.5.0] - 2026-12-16
+
+### Added
+- **CL-014 · MRIF Material Budget Lock.** Each SOF now has a material budget: SOF Amount × (1 − 20% target GP) × 74% for materials (a ₱100,000 PO gives ₱59,200). New MRIF requests, with JO or manual, are checked against it. Below 90% nothing changes. From 90% the requester gets a warning, and Production, the Plant Manager and Management are notified. From 100% the request is locked: the requester writes a reason and asks for approval, and the Plant Manager (login YHET) approves or rejects on the new **MRIF Material Budget** page. After approval the SOF is open again and every MRIF made under the approval is logged. The approver can lock the SOF again. "Used" is the Project Cost of the SOF (MRIF issued minus MRS returned, all JOs) plus the open balance of MRIFs still PENDING or PARTIAL plus the request being made. The page also shows every SOF with its budget, % used and status, the full log, and settings (GP %, materials %, warning %, lock %, approvers).
+  - Why: materials must not overrun the PO unnoticed, and a stop must not become a late delivery, so Production can ask and get approval quickly.
+  - Files: `mrif-budget.js`, `mrif-budget-page.js`, `mrif-budget.html`, `new-mrif.js`, `new-mrif.html`, `new-mrif-manual.js`, `new-mrif-manual.html`, `erp-guard.js`, `erp-nav.js`, `notifications.js`, `notif-alerts.js`, `sw.js`, `erp-config.js`, `docs/CHANGELOG.md`, `docs/SYSTEM_DOCUMENTATION.md`, `CHANGELOG.md`, `SYSTEM_DOCUMENTATION.md`
+  - SQL: `mrif-budget.sql` (tables `erp_mrif_budget_settings`, `erp_mrif_budget_requests`, `erp_mrif_budget_log`). Until it is run, no request is blocked.
+  - Limits: the check runs in the browser, like the other guards. It does not apply to a manual MRIF without a SOF No., to a SOF with no SOF Amount, or if the check itself fails (the MRIF is saved and a warning is shown). Documents edited after they are saved are not re-checked.
+- **Fix · Plant Monitoring comments.** `erp-guard.js` again allows every role to post and delete comments on a plant line (`erp_plant_comments`); this was missing from the file that was uploaded.
+
 ## [1.4.0] - 2026-12-15
 
 ### Changed

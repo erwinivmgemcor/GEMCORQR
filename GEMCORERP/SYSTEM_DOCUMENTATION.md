@@ -121,6 +121,7 @@ Each role lands on its own home page, and an access guard restricts pages by rol
 | My Requests | Requester's own dashboard |
 | Edit Requests | Permission workflow for changing submitted documents |
 | SOF Tracker and Project Costing | Track SOFs and compute cost per JO or SOF (MRIF issued minus MRS returned) |
+| MRIF Material Budget | Material budget per SOF (SOF Amount × 80% × 74%): warning at 90%, lock at 100% until the Plant Manager approves, with a full log |
 | Operations Floor | Live view of who is working on what, from requests, locks and print log |
 
 ### 5.2 Inventory
@@ -200,7 +201,7 @@ Stock and conflict alerts are polled every minute and appear as a banner on ever
 
 ### 6.4 Data integrity by design
 
-Insert-only stock ledger (each movement recorded once), all-or-nothing transactions, safe document numbering, request locks, ledger cost freeze, and an audit trail with reason, user and timestamp for every correction.
+Material budget lock per SOF: warning at 90%, locked at 100% until the Plant Manager approves, every approval and over-budget request logged. Insert-only stock ledger (each movement recorded once), all-or-nothing transactions, safe document numbering, request locks, ledger cost freeze, and an audit trail with reason, user and timestamp for every correction.
 
 ### 6.5 Productivity tools built in
 

@@ -93,6 +93,7 @@ async function fetchNotifications() {
 
     // Tickets (bug / request) — fails quietly if tickets.sql was not run
     try { notifications = notifications.concat(await fetchEprfNotifications()); } catch (e) { console.warn('[E-PRF notif]', e && e.message); }
+    try { notifications = notifications.concat(await fetchBudgetNotifications()); } catch (e) { console.warn('[budget notif]', e && e.message); }
     try { notifications = notifications.concat(await fetchTicketNotifications()); } catch (e) { console.warn('[Ticket notif]', e && e.message); }
 
     // Stock / conflict alerts (warehouse): bell-only here; their sound/toast is handled by stock-alerts.js
@@ -246,6 +247,47 @@ async function fetchEprfNotifications() {
         timestamp: d.emergency_at || d.created_at, link: 'replenishment.html#prfs', docNo: d.prf_no });
     }
   });
+  return out;
+}
+
+// MRIF material budget: approval requests (for the approver), decisions (for the requester), warnings / locks (Production, Management, approver)
+async function fetchBudgetNotifications() {
+  var role = _notifState.userRole, out = [];
+  var user = String(_notifState.username || '').replace(/\s+/g, ' ').trim().toLowerCase(), full = String(_notifState.userFullname || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  var set = {};
+  try { (await erpFetch('erp_mrif_budget_settings', 'select=key,value&key=in.(approvers,management_can_approve)') || []).forEach(function (x) { set[x.key] = x.value || ''; }); }
+  catch (e) { return out; }   // mrif-budget.sql not installed yet
+  var list = String(set.approvers || '').split(/[,;\n]+/).map(function (x) { return x.replace(/\s+/g, ' ').trim().toLowerCase(); }).filter(Boolean);
+  var amApprover = list.indexOf(user) !== -1 || (full && list.indexOf(full) !== -1) || (/^(yes|true|1)$/i.test(set.management_can_approve || '') && role === 'management');
+  var threeAgo = new Date(Date.now() - 3 * 86400000).toISOString();
+  function isMe(n) { n = String(n || '').replace(/\s+/g, ' ').trim().toLowerCase(); return !!n && (n === user || n === full); }
+  var link = 'mrif-budget.html';
+  try {
+    if (amApprover) {
+      (await erpFetch('erp_mrif_budget_requests', 'select=id,sof_no,jo_no,requested_by,department,reason,pct,created_at&status=eq.PENDING&order=created_at.desc&limit=50') || []).forEach(function (r) {
+        out.push({ id: 'budget_req_' + r.id, type: 'budget_request', icon: 'bi-lock-fill', iconColor: '#dc2626',
+          title: 'MRIF budget approval needed — SOF ' + r.sof_no, subtitle: (r.reason || '').slice(0, 90), meta: 'By ' + (r.requested_by || '—') + (r.department ? ' · ' + r.department : '') + (r.pct != null ? ' · ' + Number(r.pct).toFixed(0) + '% of material budget' : ''),
+          timestamp: r.created_at, link: link + '#approvals', docNo: 'SOF ' + r.sof_no });
+      });
+    }
+    (await erpFetch('erp_mrif_budget_requests', 'select=id,sof_no,requested_by,status,decided_by,decided_at,decision_note&status=in.(APPROVED,REJECTED)&decided_at=gte.' + encodeURIComponent(threeAgo) + '&order=decided_at.desc&limit=50') || []).forEach(function (r) {
+      if (!isMe(r.requested_by)) return;
+      var ok = r.status === 'APPROVED';
+      out.push({ id: 'budget_dec_' + r.id, type: ok ? 'budget_approved' : 'budget_rejected', icon: ok ? 'bi-unlock-fill' : 'bi-x-octagon-fill', iconColor: ok ? '#16a34a' : '#dc2626',
+        title: ok ? 'SOF ' + r.sof_no + ' is open again — you can request materials' : 'Budget request for SOF ' + r.sof_no + ' was rejected', subtitle: r.decision_note || '', meta: (ok ? 'Approved' : 'Rejected') + ' by ' + (r.decided_by || '—'),
+        timestamp: r.decided_at, link: link, docNo: 'SOF ' + r.sof_no });
+    });
+    if (role === 'production' || role === 'management' || amApprover) {
+      var seen = {};
+      (await erpFetch('erp_mrif_budget_log', 'select=id,event,sof_no,jo_no,by_user,pct,note,created_at&event=in.(WARNING,LOCKED)&created_at=gte.' + encodeURIComponent(threeAgo) + '&order=created_at.desc&limit=80') || []).forEach(function (e) {
+        var k = e.event + '_' + e.sof_no; if (seen[k] || !e.sof_no) return; seen[k] = 1;
+        var lock = e.event === 'LOCKED';
+        out.push({ id: 'budget_' + k, type: lock ? 'budget_locked' : 'budget_warning', icon: lock ? 'bi-lock-fill' : 'bi-exclamation-triangle-fill', iconColor: lock ? '#dc2626' : '#d97706',
+          title: lock ? 'SOF ' + e.sof_no + ' — material budget locked' : 'SOF ' + e.sof_no + ' — near the material budget limit', subtitle: (e.pct != null ? Number(e.pct).toFixed(0) + '% of the material budget' : '') + (e.jo_no ? ' · JO ' + e.jo_no : ''),
+          meta: lock ? 'A request was blocked — approval needed' : 'Request by ' + (e.by_user || '—'), timestamp: e.created_at, link: link + (lock ? '#approvals' : '#budgets'), docNo: 'SOF ' + e.sof_no });
+      });
+    }
+  } catch (e) { console.warn('[budget notif]', e && e.message); }
   return out;
 }
 
