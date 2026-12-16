@@ -103,9 +103,22 @@
           var mbWrite = (m === 'POST' || m === 'PATCH') && /\/rest\/v1\/erp_mrif_budget_(requests|log)/.test(url);
           var plantCm = (m === 'POST' || m === 'DELETE') && /\/rest\/v1\/erp_plant_comments/.test(url);
           var eprfAck = m === 'PATCH' && /\/rest\/v1\/prf_documents\?id=eq\./.test(url) && /^\{\s*"emergency_ack_by"\s*:\s*"[^"]*"\s*,\s*"emergency_ack_at"\s*:\s*"[^"]*"\s*\}$/.test(_body);
+          // PRF APPROVAL (paperless): a read-only role that is the IVM Head / Plant Manager may sign or reject on PRF Monitor.
+          // Only the approval fields of one PRF may be written (never items, quantities or the requestor signature) + the approval log.
+          var prfApproval = false;
+          if (_getCurrentPage() === 'prf-monitor.html') {
+            if (m === 'POST' && /\/rest\/v1\/erp_prf_approvals(\?|$)/.test(url)) prfApproval = true;
+            else if (m === 'PATCH' && /\/rest\/v1\/prf_documents\?id=eq\./.test(url)) {
+              try {
+                var PA_OK = ['head_signature', 'head_approved_at', 'head_approved_by', 'noted_by', 'pm_signature', 'pm_approved_at', 'pm_approved_by', 'approved_by', 'approval_status', 'approval_note', 'rejected_stage', 'approval_decided_at'];
+                var pb = JSON.parse(_body || '{}'); var ks = Object.keys(pb);
+                prfApproval = ks.length > 0 && ks.every(function(k) { return PA_OK.indexOf(k) !== -1; });
+              } catch (pe) { prfApproval = false; }
+            }
+          }
           // TICKETS: any role may file a ticket and comment (POST only). Status changes (PATCH) are Dev-only and Dev is never read-only on tickets.html.
           var ticketPost = m === 'POST' && /\/rest\/v1\/erp_ticket(s|_comments)(\?|$)/.test(url);
-          if (m !== 'GET' && m !== 'HEAD' && m !== 'OPTIONS' && url.indexOf('/rest/v1/') !== -1 && !SAFE.test(url) && !scrapAr && !capexPatch && !faPatch && !eprfAck && !mbWrite && !plantCm && !ticketPost) {
+          if (m !== 'GET' && m !== 'HEAD' && m !== 'OPTIONS' && url.indexOf('/rest/v1/') !== -1 && !SAFE.test(url) && !scrapAr && !capexPatch && !faPatch && !eprfAck && !prfApproval && !mbWrite && !plantCm && !ticketPost) {
             console.warn('[ERP Guard] Read-only role blocked ' + m + ' ' + url);
             _viewOnlyToast(role);
             return Promise.resolve(new Response(JSON.stringify({ error: 'Read-only access' }), { status: 403, headers: { 'Content-Type': 'application/json' } }));

@@ -20,6 +20,7 @@
     sounds: { new_request: 'request', completed: 'done', partial: 'partial',
              stock_out: 'alarm', stock_conflict: 'alarm', stock_low: 'low', ar_attached: 'done',
              capex_pending: 'request', capex_proc: 'request', capex_appr: 'done', capex_recv: 'done',
+             prf_pending: 'request', prf_appr: 'done',
              ticket_new: 'request', ticket_reply: 'request', ticket_update: 'done',
              budget_request: 'request', budget_approved: 'done', budget_rejected: 'done' },
     summaryAbove: 3,     // more fresh items than this => one summary toast per type
@@ -277,6 +278,8 @@
                 : type === 'capex_proc'    ? c + ' approved CAPEX need a PRF #'
                 : type === 'capex_appr'    ? c + ' CAPEX decision(s)'
                 : type === 'capex_recv'    ? c + ' CAPEX item(s) arrived'
+                : type === 'prf_pending'   ? c + ' PRF waiting for your signature'
+                : type === 'prf_appr'      ? c + ' PRF decision(s)'
                 : type === 'budget_request' ? c + ' MRIF budget approval(s) waiting for you'
                 : type === 'budget_approved' ? c + ' SOF(s) opened again by approval'
                 : type === 'budget_rejected' ? c + ' budget request(s) rejected'

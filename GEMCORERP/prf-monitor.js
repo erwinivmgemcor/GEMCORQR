@@ -32,7 +32,28 @@ document.addEventListener('DOMContentLoaded', function() {
   prfMonitorCheckHealth();
   prfMonitorLoad();
   prfMonitorPopulateFilters();
+
+  // Paperless PRF approval (CL-014): after any approve / reject / resubmit, reload and refresh the open details window
+  if (window.PrfApproval) {
+    PrfApproval.onChange = async function() {
+      var openId = _prfMonitor.currentPrf && document.getElementById('prfDetailModal') && document.getElementById('prfDetailModal').classList.contains('show') ? _prfMonitor.currentPrf.id : null;
+      await prfMonitorLoad();
+      if (openId) viewPrfDetails(openId);
+    };
+    PrfApproval.onShowMine = function() {
+      var f = document.getElementById('prfApprovalFilter'); if (f) { f.value = 'MINE'; }
+      var st = document.getElementById('prfStatusFilter'); if (st) st.value = '';
+      prfMonitorApplyFilter();
+    };
+  }
 });
+
+// Paperless PRF approval helpers (safe when prf-approval.js / its SQL is not installed)
+function _paBadge(p) { try { return window.PrfApproval ? PrfApproval.badge(p) : ''; } catch (e) { return ''; } }
+function _paPrfOfItem(itemId) {
+  var it = (_prfMonitor.allItems || []).find(function(x) { return Number(x.id) === Number(itemId); });
+  return it ? (_prfMonitor.allPrfs || []).find(function(p) { return p.id === it.prf_id; }) : null;
+}
 
 async function prfMonitorCheckHealth() {
   try {
@@ -306,6 +327,8 @@ async function prfMonitorLoad() {
       _prfMonitor.poCacheMap = {};
     }
 
+    try { if (window.PrfApproval) { await PrfApproval.init(); PrfApproval.track(_prfMonitor.allPrfs); PrfApproval.renderBar(document.getElementById('paBar'), _prfMonitor.allPrfs); } } catch (e) { console.warn('[PRF approval] init', e); }
+
     prfMonitorComputeStatus();
     prfMonitorComputeKPIs();
     prfUpdateTabCounts();
@@ -443,6 +466,15 @@ function prfMonitorRenderPrfTab() {
     if (statusFilter === 'EPRF') { if (!p.is_emergency) return false; }
     else if (statusFilter && String(p._status || '').toUpperCase() !== statusFilter) return false;
 
+    // Paperless approval filter (legacy PRFs count as approved)
+    var apFilterEl = document.getElementById('prfApprovalFilter'), apf = apFilterEl ? apFilterEl.value : '';
+    if (apf && window.PrfApproval) {
+      var aps = PrfApproval.status(p);
+      if (apf === 'MINE') { if (!PrfApproval.canApprove(p)) return false; }
+      else if (apf === 'PENDING') { if (aps !== 'PENDING_HEAD' && aps !== 'PENDING_PM') return false; }
+      else if (aps !== apf) return false;
+    }
+
     if (search) {
       var prfNo = String(p.prf_no || '').toLowerCase();
       var req = String(p.requestor || '').toLowerCase();
@@ -514,7 +546,7 @@ var batchBadge = batchNum > 1 ? ' <span class="badge bg-info text-dark" style="f
 var eprfBadge = p.is_emergency ? ' <span class="prf-eprf-badge" title="' + erpEsc('E-PRF — ' + (p.emergency_reason || '') + (p.emergency_ack_at ? ' · Acknowledged by ' + (p.emergency_ack_by || '—') : ' · HINDI PA NA-ACKNOWLEDGE')) + '"><i class="bi bi-lightning-charge-fill"></i> E-PRF</span>' + (p.emergency_ack_at ? '' : ' <span class="prf-eprf-new">NEW</span>') : '';
 
 html += '<tr class="' + (status === 'CANCELED' ? 'prf-row-canceled' : '') + (p.is_emergency && status !== 'CANCELED' && status !== 'SERVED' ? ' prf-row-eprf' : '') + '">' +
-  '<td><code>' + erpEsc(p.prf_no) + '</code>' + eprfBadge + batchBadge + versionBadge + '</td>' +
+  '<td><code>' + erpEsc(p.prf_no) + '</code>' + eprfBadge + batchBadge + versionBadge + (_paBadge(p) ? '<div class="mt-1">' + _paBadge(p) + '</div>' : '') + '</td>' +
       '<td>' + erpEsc(dateStr) + '</td>' +
       '<td>' + erpEsc(p.requestor || '—') + '</td>' +
       '<td class="text-center"><span class="badge ' + categoryBadge + '">' + erpEsc(cat || '—') + '</span></td>' +
@@ -846,6 +878,13 @@ async function bulkUpdateStatus(newStatus) {
     return;
   }
 
+  if (window.PrfApproval) {   // items of a PRF that is still waiting for approval cannot be processed
+    var _blocked = {};
+    selectedIds.forEach(function(id) { var gp = _paPrfOfItem(id); if (gp && !PrfApproval.isApproved(gp) && PrfApproval.isReady()) _blocked[gp.prf_no] = gp; });
+    var _bk = Object.keys(_blocked);
+    if (_bk.length) { PrfApproval.gate(_blocked[_bk[0]]); if (_bk.length > 1) erpShowToast('Naka-hold din: ' + _bk.slice(1).join(', '), 'warning'); return; }
+  }
+
   if (!confirm('Mark ' + selectedIds.length + ' item(s) as ' + newStatus + '?')) return;
 
   try {
@@ -882,6 +921,8 @@ async function bulkUpdateStatus(newStatus) {
 // INLINE ITEM STATUS UPDATE
 // ═══════════════════════════════════════════════════════════
 async function updateItemStatus(itemId, newStatus) {
+  var _gp = _paPrfOfItem(itemId);
+  if (_gp && window.PrfApproval && !PrfApproval.gate(_gp)) { if (_prfMonitor.currentPrf) viewPrfDetails(_prfMonitor.currentPrf.id); return; }
   try {
     var currentUser = localStorage.getItem('ivm_userFullname') ||
                       localStorage.getItem('ivm_username') || 'WAREHOUSE';
@@ -989,6 +1030,9 @@ async function viewPrfDetails(prfId) {
     if (prf.approved_by) html += '<div class="col-md-6"><strong>Approved By:</strong> ' + erpEsc(prf.approved_by) + '</div>';
     if (prf.notes) html += '<div class="col-12"><strong>Notes:</strong> ' + erpEsc(prf.notes) + '</div>';
     html += '</div>';
+
+    // Paperless approval: requestor -> Head -> Plant Manager (signatures, status, approve / reject)
+    try { if (window.PrfApproval) html += PrfApproval.detailHtml(prf); } catch (e) { console.warn('[PRF approval] panel', e); }
 
     if (prf.is_emergency) {
       html += '<div class="alert alert-danger"><div class="fw-bold mb-1"><i class="bi bi-lightning-charge-fill me-1"></i>E-PRF — EMERGENCY</div>' +
@@ -1368,6 +1412,7 @@ function prfMonitorClearFilters() {
   document.getElementById('prfSearchInput').value = '';
   document.getElementById('prfCategoryFilter').value = '';
   document.getElementById('prfStatusFilter').value = '';
+  var _apf = document.getElementById('prfApprovalFilter'); if (_apf) _apf.value = '';
   document.getElementById('prfRequestorFilter').value = '';
   document.getElementById('prfDateFrom').value = '';
   document.getElementById('prfDateTo').value = '';
@@ -2149,7 +2194,8 @@ window.saveEditPrfItems = async function() {
   if (!confirm(isDraft
     ? 'Save changes to DRAFT ' + prf.prf_no + '?\n\n' + validItems.length + ' item(s) will be saved. Walang bagong revision - i-Finalize kapag final na.'
     : 'Save changes to ' + prf.prf_no + ' as v' + _editPrfState.newVersionNumber + '?\n\n' +
-      validItems.length + ' item(s) will be saved. Same PRF number, updated version.')) return;
+      validItems.length + ' item(s) will be saved. Same PRF number, updated version.' +
+      (window.PrfApproval ? PrfApproval.editWarning(prf) : ''))) return;
 
   _editPrfState.isSaving = true;
   var btn = document.getElementById('btnSaveEditPrfItems');
@@ -2247,9 +2293,13 @@ window.saveEditPrfItems = async function() {
       console.warn('[EditPRF] Audit log failed:', auditErr);
     }
 
+    // Paperless approval: the Head / Plant Manager signed the OLD content, so their signatures are voided and the PRF goes back to the Head
+    var approvalVoided = false;
+    try { if (window.PrfApproval) approvalVoided = await PrfApproval.afterEdit(prf, reason); } catch (apErr) { console.warn('[EditPRF] approval reset', apErr); }
+
     closeEditPrfItems();
 
-    var diffSummary = 'Added: ' + diff.added.length + ' | Removed: ' + diff.removed.length + ' | Modified: ' + diff.modified.length;
+    var diffSummary = 'Added: ' + diff.added.length + ' | Removed: ' + diff.removed.length + ' | Modified: ' + diff.modified.length + (approvalVoided ? ' | ⚠ Kailangan ng bagong approval' : '');
     erpShowToast(isDraft
       ? '📝 Draft ' + prf.prf_no + ' saved (walang revision). ' + diffSummary
       : '✅ ' + prf.prf_no + ' updated to v' + newVersion + '! ' + diffSummary, 'success');

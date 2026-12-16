@@ -219,6 +219,7 @@
 <script defer src="erp-supabase.js"></script>
 <script defer src="erp-nav.js"></script>
 <script defer src="erp-eprf.js"></script>
+<script defer src="prf-approval.js"></script>
 <script defer src="prf-print.js"></script>
 <script defer src="prf-monitor.js"></script>
 <script defer src="js/prf-cancel.js"></script>
@@ -320,6 +321,9 @@
     </div>
   </div>
 
+  <!-- PAPERLESS APPROVAL BAR (prf-approval.js) -->
+  <div id="paBar"></div>
+
   <!-- FILTERS -->
   <div class="erp-card erp-filters-card" style="padding:16px 18px;margin-bottom:20px;">
     <div class="erp-filters-row">
@@ -337,6 +341,15 @@
         <option value="SERVED">Served</option>
         <option value="CANCELED">Canceled</option>
         <option value="EPRF">⚡ E-PRF only (Emergency)</option>
+      </select>
+      <select id="prfApprovalFilter" class="erp-select" onchange="prfMonitorApplyFilter()" title="Paperless approval">
+        <option value="">All Approvals</option>
+        <option value="MINE">For my signature</option>
+        <option value="PENDING">Waiting for approval</option>
+        <option value="PENDING_HEAD">Waiting: IVM Head</option>
+        <option value="PENDING_PM">Waiting: Plant Manager</option>
+        <option value="APPROVED">Approved</option>
+        <option value="REJECTED">Rejected</option>
       </select>
       <select id="prfRequestorFilter" class="erp-select" onchange="prfMonitorLoad()">
         <option value="">All Requestors</option>

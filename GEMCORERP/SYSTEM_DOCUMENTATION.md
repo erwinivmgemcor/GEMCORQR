@@ -1,7 +1,7 @@
 # GEMCOR ERP — System Documentation
 
 **Productivity Cup 2026 entry** · Reference: Memorandum GPI-HRD-45-26
-**Release:** 1.4.0 · **Last updated:** 2026-12-15 · Every change is recorded in [CHANGELOG.md](CHANGELOG.md)
+**Release:** 1.5.0 · **Last updated:** 2026-12-16 · Every change is recorded in [CHANGELOG.md](CHANGELOG.md)
 **System owner and developer:** Erwin Sister, Inventory Management Team, Greenmetal Electric Manufacturing Corp. (GEMCOR)
 
 ## 1. Executive Summary
@@ -26,7 +26,7 @@ The system is built and maintained in-house, runs on a Supabase (PostgreSQL) dat
 - **4,535** MRIF item lines on record, **97.1%** already served (4,403), with 53 unserved, 3 partial and 76 cancelled.
 - **55** CAPEX requests filed in 2026, tracked from request to receipt, with **₱693,850.00** purchased so far and **78** accountability forms issued.
 - Stock health is watched every minute: the warehouse alert banner shows out-of-stock or negative items (468), items below buffer (156), conflicts (21) and MRIF pending longer than 48 hours (8).
-- Approvals and inventory counts are **paperless**: electronic signatures for CAPEX and QR-scan counting with automatic variance review.
+- Approvals and inventory counts are **paperless**: electronic signatures for CAPEX and PRF, and QR-scan counting with automatic variance review.
 
 ## 2. Problem Statement
 
@@ -100,9 +100,9 @@ flowchart TD
 | Warehouse | Full control: process MRIF/MRS, receive MRR, manage items, counts, CAPEX tracking |
 | Production, Engineering, Logistics, QC | File own MRIF/MRS requests and follow them in My Requests |
 | QCAS, HR, GPI-IVM | Request users; together with the roles above they can file CAPEX requests |
-| Procurement | Works from receiving and PRF monitoring |
+| Procurement | Works from receiving and PRF monitoring (item status opens once a PRF is fully approved) |
 | Finance | Works from MRIF monitoring; views Scrap Monitoring (view only) |
-| Management | Business-wide view, dashboards, approvals |
+| Management | Business-wide view, dashboards, approvals (the IVM Head and Plant Manager sign PRFs here) |
 | Dev (IT) | Technical and administration pages |
 
 Each role lands on its own home page, and an access guard restricts pages by role.
@@ -116,7 +116,7 @@ Each role lands on its own home page, and an access guard restricts pages by rol
 | MRIF — Issuance | Request and issue materials, with JO or manual (no JO); verify and edit quantities, correct items, cancel with reason, bulk print |
 | MRR — Receiving | Record received materials, with JO-less manual entry, edit and void with reason, transmittal numbers |
 | MRS — Returns | Return materials to the warehouse, verification step, cancel with reason |
-| Replenishment and PRFs | List of items needing purchase, PRF creation, emergency PRF (E-PRF) with acknowledgement |
+| Replenishment and PRFs | List of items needing purchase, PRF creation with the requestor's e-signature, paperless Head and Plant Manager approval, emergency PRF (E-PRF) with acknowledgement |
 | All Requests | One list of every document with status. Pending requests filed in the last 48 hours are pinned to the top of "Latest first" with a green NEW tag, so Warehouse sees them at once |
 | My Requests | Requester's own dashboard |
 | Edit Requests | Permission workflow for changing submitted documents |
@@ -187,7 +187,31 @@ flowchart TD
 - CRF numbers are sequential: a deleted request that nobody signed gives its number back.
 - After full approval, warehouse tracks PRF, PO, receiving, release and accountability forms.
 
-### 6.2 QR-based inventory count
+### 6.2 Paperless PRF approval with electronic signatures
+
+A PRF moves through a fixed chain: **Requestor (Prepared By), then IVM Head (Noted By), then Plant Manager (Approved By).**
+
+```mermaid
+flowchart TD
+    R["Requestor creates the PRF<br/>and e-signs (required)"] --> H["IVM Head signs<br/>Noted By"]
+    H --> P["Plant Manager signs<br/>Approved By, after the Head"]
+    P --> A["Fully approved<br/>Procurement and Warehouse can process items"]
+    H -. reject .-> X["Rejected<br/>reason recorded"]
+    P -. reject .-> X
+    X --> S["Resubmit (edit items if needed)<br/>returns to the Head"]
+    S --> H
+```
+
+- The requestor draws an e-signature when creating the PRF; without it the PRF is not created.
+- Each approver signs on screen and sees a bell alert when it is their turn. The Plant Manager cannot sign before the Head; a database rule enforces this order as well as the screen.
+- Signatures are stored with the PRF and printed above each printed name; the names come from the people who actually signed. An unapproved PRF prints a "for approval" notice.
+- Item status on a PRF cannot be changed until it is fully approved (one switch in `prf-approval.js`).
+- Editing the items of a signed PRF voids the Head and Plant Manager signatures and returns it to the Head.
+- Every decision (signed, approved, rejected, reset) is logged with user, time and comment in `erp_prf_approvals`.
+- The Head and Plant Manager are set by an administrator or Dev (**Set approvers** in PRF Monitor); until set, only an administrator can sign that step.
+- PRFs created before this release are marked approved (legacy) and are not asked for e-signatures.
+
+### 6.3 QR-based inventory count
 
 - Three count types: **Cycle** (by category), **Spot** (specific items), **Full** (all items), each snapshotted from the item catalog.
 - Staff scan the item QR; the quantity form opens and the camera pauses so the quantity cannot be disturbed. Manual entry is also supported.
@@ -195,19 +219,19 @@ flowchart TD
 - The count is submitted for review and approved by an administrator, which adjusts stock.
 - On a Full Count, items that were not counted can be set to zero in one step before submission.
 
-### 6.3 Real-time warehouse alerts
+### 6.4 Real-time warehouse alerts
 
 Stock and conflict alerts are polled every minute and appear as a banner on every page, with toast and sound when an item newly goes out of stock, falls below buffer or conflicts. A separate check flags MRIF numbers that were used but have no saved document, so gaps are investigated before they are voided.
 
-### 6.4 Data integrity by design
+### 6.5 Data integrity by design
 
 Material budget lock per SOF: warning at 90%, locked at 100% until the Plant Manager approves, every approval and over-budget request logged. Insert-only stock ledger (each movement recorded once), all-or-nothing transactions, safe document numbering, request locks, ledger cost freeze, and an audit trail with reason, user and timestamp for every correction.
 
-### 6.5 Productivity tools built in
+### 6.6 Productivity tools built in
 
 Global search (Ctrl+K), bulk print with one preview, an already-printed notice, notification sound and desktop alerts, chat alerts with quick reply, online presence, keyboard shortcuts, a guided tour for new users and a Tickets button on every page.
 
-### 6.6 Standard printable forms
+### 6.7 Standard printable forms
 
 MRIF, MRR, MRS, PRF, CAPEX (F-PUR-003b), Accountability Form (F-IVM-006), Acknowledgement Receipt and the Scrap Selling Form print from the system in company format. The Scrap Selling Form prints on the top half of a whole bond paper, with only the rows that have values.
 
@@ -223,8 +247,10 @@ MRIF, MRR, MRS, PRF, CAPEX (F-PUR-003b), Accountability Form (F-IVM-006), Acknow
 **Purchase to receiving (PRF and MRR)**
 
 1. Replenishment lists items below buffer that still need a PRF.
-2. Procurement works the PRF, with emergency E-PRF acknowledgement when urgent.
-3. Warehouse records the MRR on receipt; stock increases through the ledger at the stated cost.
+2. Warehouse creates the PRF and the requestor signs on screen.
+3. The IVM Head, then the Plant Manager, sign on screen; either can reject with a reason.
+4. Once fully approved, Procurement works the PRF, with emergency E-PRF acknowledgement when urgent.
+5. Warehouse records the MRR on receipt; stock increases through the ledger at the stated cost.
 
 **CAPEX request**
 
@@ -251,7 +277,7 @@ MRIF, MRR, MRS, PRF, CAPEX (F-PUR-003b), Accountability Form (F-IVM-006), Acknow
 
 - Role-based access guard and role home pages.
 - Reasons required for cancel, void, reject and correction.
-- Database rules for approval order and e-signature presence on CAPEX.
+- Database rules for approval order and e-signature presence on CAPEX and PRF.
 - Supabase Pro: automatic daily backups kept for 7 days, with Point-in-Time Recovery available as an add-on.
 - Offline-aware app with connection watcher, plus System Health and an admin console for monitoring.
 
@@ -297,7 +323,7 @@ The system already records the timestamps needed to prove improvement. Baselines
 ## 11. Roadmap
 
 - Per-user database authentication.
-- Notify the next CAPEX approver automatically.
+- Notify the next CAPEX approver automatically (PRF approvers are already notified).
 - Point-in-Time Recovery and scheduled off-site backups.
 - Database-level locking of submitted CAPEX content.
 
@@ -320,7 +346,7 @@ This documentation is part of the system. It lives in the repository next to the
 | MRIF | Document used to request and issue materials from the warehouse |
 | MRR | Document recording materials received |
 | MRS | Document returning materials to the warehouse |
-| PRF / E-PRF | Purchase requisition; emergency version |
+| PRF / E-PRF | Purchase requisition; emergency version. Approved on screen by the IVM Head and the Plant Manager |
 | CAPEX / CRF | Capital expenditure request; its request number |
 | AF | Accountability Form issued for an item to an end user |
 | SOF / JO | Sales order form; job order |

@@ -91,6 +91,9 @@ async function fetchNotifications() {
     // CAPEX workflow (approval / procurement / arrival) — fails quietly if capex-workflow.sql was not run
     try { notifications = notifications.concat(await fetchCapexNotifications()); } catch (e) { console.warn('[CAPEX notif]', e && e.message); }
 
+    // Paperless PRF approval (Head / Plant Manager signature, decisions to the requestor) — fails quietly if prf-approval.sql was not run
+    try { notifications = notifications.concat(await fetchPrfApprovalNotifications()); } catch (e) { console.warn('[PRF approval notif]', e && e.message); }
+
     // Tickets (bug / request) — fails quietly if tickets.sql was not run
     try { notifications = notifications.concat(await fetchEprfNotifications()); } catch (e) { console.warn('[E-PRF notif]', e && e.message); }
     try { notifications = notifications.concat(await fetchBudgetNotifications()); } catch (e) { console.warn('[budget notif]', e && e.message); }
@@ -288,6 +291,48 @@ async function fetchBudgetNotifications() {
       });
     }
   } catch (e) { console.warn('[budget notif]', e && e.message); }
+  return out;
+}
+
+// ═══════════════════════════════════════════════════════════
+// PAPERLESS PRF APPROVAL NOTIFICATIONS (CL-014)
+//   IVM Head / Plant Manager : PRF waiting for THEIR signature
+//   Requestor                : PRF fully approved / rejected
+// ═══════════════════════════════════════════════════════════
+async function fetchPrfApprovalNotifications() {
+  var user = String(_notifState.username || '').toLowerCase(), full = String(_notifState.userFullname || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  var out = [], set = {};
+  try { (await erpFetch('erp_prf_settings', 'select=key,value&key=in.(head,plant_manager)') || []).forEach(function (x) { set[x.key] = x.value || ''; }); }
+  catch (e) { return out; }   // prf-approval.sql not installed
+  var isAdmin = localStorage.getItem('ivm_isAdmin') === 'true';
+  function list(v) { return String(v || '').split(/[,;]+/).map(function (x) { return x.replace(/\s+/g, ' ').trim().toLowerCase(); }).filter(Boolean); }
+  function isMe(l) { return l.some(function (x) { return x === user || (full && x === full); }); }
+  function canSign(l) { return l.length ? isMe(l) : isAdmin; }
+  var since = new Date(Date.now() - 60 * 86400000).toISOString();
+  var rows = await erpFetch('prf_documents',
+    'select=id,prf_no,category,requestor,prepared_by,total_items,created_at,approval_status,requester_signature,requester_signed_at,head_approved_at,rejected_stage,approval_note,approval_decided_at,is_emergency' +
+    '&approval_legacy=eq.false&cancelled_at=is.null&created_at=gte.' + encodeURIComponent(since) + '&order=created_at.desc&limit=200') || [];
+  var head = list(set.head), pm = list(set.plant_manager), threeAgo = Date.now() - 3 * 86400000, twoWeeksAgo = Date.now() - 14 * 86400000;
+  function mine(r) { var a = String(r.prepared_by || '').replace(/\s+/g, ' ').trim().toLowerCase(), b = String(r.requestor || '').replace(/\s+/g, ' ').trim().toLowerCase(); return (full && (a === full || b === full)) || (user && (a === user || b === user)); }
+  rows.forEach(function (r) {
+    var s = String(r.approval_status || '').toUpperCase(), sub = r.prf_no + ' · ' + (r.category || '') + ' · ' + (r.total_items || 0) + ' item(s)', urgent = r.is_emergency ? 'E-PRF · ' : '';
+    if (s === 'PENDING_HEAD' && r.requester_signature && canSign(head)) {
+      out.push({ id: 'prf_pend_' + r.id + '_HEAD', type: 'prf_pending', icon: 'bi-pen', iconColor: '#f59e0b', title: (r.is_emergency ? '⚡ E-PRF' : 'PRF') + ' for your signature & approval',
+        subtitle: sub, meta: urgent + 'IVM Head · Requested by ' + (r.prepared_by || r.requestor || '—'), timestamp: r.requester_signed_at || r.created_at, link: 'replenishment.html#prfs', docNo: r.prf_no });
+    } else if (s === 'PENDING_PM' && canSign(pm)) {
+      out.push({ id: 'prf_pend_' + r.id + '_PM', type: 'prf_pending', icon: 'bi-pen', iconColor: '#f59e0b', title: (r.is_emergency ? '⚡ E-PRF' : 'PRF') + ' for your signature & approval',
+        subtitle: sub, meta: urgent + 'Plant Manager · Noted by the Head · Requested by ' + (r.prepared_by || r.requestor || '—'), timestamp: r.head_approved_at || r.created_at, link: 'replenishment.html#prfs', docNo: r.prf_no });
+    }
+    if (mine(r)) {
+      var t = r.approval_decided_at ? new Date(r.approval_decided_at).getTime() : 0;
+      if (s === 'APPROVED' && t >= threeAgo) {
+        out.push({ id: 'prf_appr_' + r.id + '_A', type: 'prf_appr', icon: 'bi-check-circle', iconColor: '#16a34a', title: 'Your PRF was fully approved', subtitle: sub, meta: 'Puwede nang i-process ng Procurement', timestamp: r.approval_decided_at, link: 'replenishment.html#prfs', docNo: r.prf_no });
+      } else if (s === 'REJECTED' && t >= twoWeeksAgo) {
+        out.push({ id: 'prf_appr_' + r.id + '_R', type: 'prf_appr', icon: 'bi-x-circle', iconColor: '#dc2626', title: 'Your PRF was rejected', subtitle: sub,
+          meta: (r.rejected_stage === 'PM' ? 'Plant Manager' : 'IVM Head') + (r.approval_note ? ' — ' + r.approval_note : ''), timestamp: r.approval_decided_at, link: 'replenishment.html#prfs', docNo: r.prf_no });
+      }
+    }
+  });
   return out;
 }
 

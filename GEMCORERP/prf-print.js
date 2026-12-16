@@ -42,6 +42,7 @@ function prfEffectiveDateNeeded(prf) {
 // ═══════════════════════════════════════════════════════════
 async function openPrfPrintPreview(prfId) {
   try {
+    try { if (window.PrfApproval) await PrfApproval.init(); } catch (e) {}   // paperless approval: names + signatures on the form
     var prfRes = await erpFetch('prf_documents', 'id=eq.' + prfId + '&limit=1');
     if (!prfRes || prfRes.length === 0) {
       erpShowToast('PRF not found', 'danger');
@@ -122,6 +123,19 @@ function buildPrfPrintHtml(prf, items) {
   var preparedByName = String(prf.prepared_by || '').toUpperCase() || '—';
   var notedByName = PRF_PRINT_CONFIG.notedBy;
   var approvedByName = PRF_PRINT_CONFIG.approvedBy;
+  var plantCaption = '&nbsp;';
+  // Paperless PRF (CL-014): e-signatures and the real signers' names. Legacy PRFs keep the old printed names.
+  var pa = window.PrfApproval ? PrfApproval.printInfo(prf) : { legacy: true };
+  function sigImg(src) { return src ? '<img class="prf-print-sig-img" src="' + printEsc(src) + '" alt="">' : ''; }
+  var reqSigHtml = '', headSigHtml = '', pmSigHtml = '', pendingNote = '';
+  if (!pa.legacy) {
+    notedByName = pa.headName || ''; approvedByName = pa.pmName || ''; plantCaption = 'Plant Manager';
+    reqSigHtml = sigImg(pa.reqSig); headSigHtml = sigImg(pa.headSig); pmSigHtml = sigImg(pa.pmSig);
+    if (!pa.approved) {
+      pendingNote = '<div class="prf-print-pending">' + (pa.status === 'REJECTED' ? 'REJECTED' : 'FOR APPROVAL') +
+        ' &mdash; not valid until signed by the IVM Head and the Plant Manager.</div>';
+    }
+  }
 
   return '<div class="prf-print-sheet">' +
 
@@ -176,29 +190,29 @@ function buildPrfPrintHtml(prf, items) {
       '<tbody>' + itemsHtml + '</tbody>' +
     '</table>' +
 
-    '<div class="prf-print-signatures">' +
+    '<div class="prf-print-signatures' + (pa.legacy ? '' : ' prf-print-sigs-e') + '">' +
       '<div class="prf-print-sig-block">' +
         '<div class="prf-print-sig-label">Prepared By:</div>' +
-        '<div class="prf-print-sig-line">' +
+        '<div class="prf-print-sig-line">' + reqSigHtml +
           '<div class="prf-print-sig-name">' + printEsc(preparedByName) + '</div>' +
         '</div>' +
         '<div class="prf-print-sig-caption">Signature Over Printed Name</div>' +
       '</div>' +
       '<div class="prf-print-sig-block">' +
         '<div class="prf-print-sig-label">Noted By:</div>' +
-        '<div class="prf-print-sig-line">' +
+        '<div class="prf-print-sig-line">' + headSigHtml +
           '<div class="prf-print-sig-name">' + printEsc(notedByName) + '</div>' +
         '</div>' +
         '<div class="prf-print-sig-caption">IVM-Head</div>' +
       '</div>' +
       '<div class="prf-print-sig-block">' +
         '<div class="prf-print-sig-label">Approved By:</div>' +
-        '<div class="prf-print-sig-line">' +
+        '<div class="prf-print-sig-line">' + pmSigHtml +
           '<div class="prf-print-sig-name">' + printEsc(approvedByName) + '</div>' +
         '</div>' +
-        '<div class="prf-print-sig-caption">&nbsp;</div>' +
+        '<div class="prf-print-sig-caption">' + plantCaption + '</div>' +
       '</div>' +
-    '</div>' +
+    '</div>' + pendingNote +
 
   '</div>';
 }
@@ -366,7 +380,11 @@ function getPrintStyles(forPrint) {
     S + '.prf-print-sig-label { font-weight: bold; font-size: 8pt; text-align: left; margin-bottom: 0.14in; }',
     S + '.prf-print-sig-line { border-bottom: 1px solid #000; min-height: 0.2in; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 1px; }',
     S + '.prf-print-sig-name { font-weight: bold; font-size: 8pt; text-transform: uppercase; letter-spacing: 0.2px; }',
-    S + '.prf-print-sig-caption { font-size: 6.5pt; margin-top: 2px; }'
+    S + '.prf-print-sig-caption { font-size: 6.5pt; margin-top: 2px; }',
+    S + '.prf-print-sig-line { position: relative; }',
+    S + '.prf-print-sigs-e .prf-print-sig-label { margin-bottom: 0.3in; }',
+    S + '.prf-print-sig-img { position: absolute; left: 50%; bottom: 0.1in; transform: translateX(-50%); max-height: 0.42in; max-width: 85%; object-fit: contain; }',
+    S + '.prf-print-pending { text-align: center; font-size: 7pt; font-weight: bold; color: #b91c1c; margin-top: 4px; }'
   );
   return css.join('\n');
 }

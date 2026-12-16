@@ -940,6 +940,7 @@ function rpShowPrfModal() {
     _rp.prfModal = new bootstrap.Modal(document.getElementById('rpConfirmPrfModal'), { backdrop: 'static' });
   }
   _rp.prfModal.show();
+  rpPaSetup();   // paperless PRF: requestor e-signature box
   rpDraftsRefreshUi();
   rpLoadCatalog(); // warm up the "add other item" search
   rpLoadOpenMap().then(function() { rpStashModalVals(); rpRefreshModal(); }); // fresh open-PRF info → re-draw
@@ -1102,6 +1103,14 @@ function rpRenderPrfPlan(rows) {
     el.innerHTML = '<i class="bi bi-info-circle me-1"></i>No items yet — tick items in the list, or search below to add one.';
     return;
   }
+  // Paperless PRF: the requestor must sign before the PRF is created
+  var reqSig = null;
+  if (_rpPaOn) {
+    if (!_rpPad || !_rpPad.dirty) { erpShowToast('Kailangan ng e-signature ng requestor. Pumirma muna sa signature box.', 'warning'); var sb = document.getElementById('rpSigBlock'); if (sb) sb.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+    reqSig = _rpPad.exportPng();
+    if (!reqSig) { erpShowToast('Masyadong maliit ang pirma — ulitin.', 'warning'); return; }
+  }
+
   var plan = rpPlanFor(rows);
   var totalPrfs = plan.reduce(function(s, p) { return s + p.prfs; }, 0);
   var cats = plan.length ? plan[0].cats : {};
@@ -1205,6 +1214,28 @@ function renderRpPrfItems(items) {
     }
   }
 }
+
+// ═══════════════════════════════════════════════════════════
+// PAPERLESS PRF — requestor e-signature (CL-014). Active only when prf-approval.sql is installed.
+// ═══════════════════════════════════════════════════════════
+var _rpPad = null, _rpPaOn = false;
+async function rpPaSetup() {
+  var blk = document.getElementById('rpSigBlock'), sg = document.getElementById('rpPrfSignatories');
+  _rpPaOn = false;
+  try { _rpPaOn = !!(window.PrfApproval && await PrfApproval.init() && PrfApproval.isReady()); } catch (e) { _rpPaOn = false; }
+  if (blk) blk.style.display = _rpPaOn ? '' : 'none';
+  if (sg) sg.style.display = _rpPaOn ? 'none' : '';   // names are stamped by the real approvers when they sign
+  if (!_rpPaOn) return;
+  var el = document.getElementById('rpConfirmPrfModal');
+  function mount() {
+    _rpPad = PrfApproval.mountPad('rpSigPad');
+    if (_rpPad) { _rpPad.clear(); var b = document.getElementById('rpSigSavedBtn'); if (b) b.style.display = _rpPad.hasSaved() ? '' : 'none'; }
+    var rm = document.getElementById('rpSigRemember'); if (rm) rm.checked = false;
+  }
+  if (el && el.classList.contains('show')) mount(); else el.addEventListener('shown.bs.modal', function once() { el.removeEventListener('shown.bs.modal', once); mount(); });
+}
+function rpSigClear() { if (_rpPad) _rpPad.clear(); }
+function rpSigUseSaved() { if (_rpPad) _rpPad.useSaved(); }
 
 function rpClosePrfModal() {
   if (_rp.prfModal) _rp.prfModal.hide();
@@ -1324,6 +1355,14 @@ async function rpSubmitPrf() {
       }
       if (eprfFailed) erpShowToast('Nagawa ang PRF pero HINDI na-save ang E-PRF tanda. Buksan sa PRF Monitor at sabihan ang Dev.', 'danger');
       else erpShowToast('E-PRF created — makikita agad ng Procurement', 'success');
+    }
+
+    // Paperless PRF: attach the requestor's e-signature; the PRF now waits for the IVM Head
+    if (_rpPaOn && reqSig) {
+      var sigFailed = await PrfApproval.signCreated(res.prfs || [], reqSig);
+      if (document.getElementById('rpSigRemember') && document.getElementById('rpSigRemember').checked) PrfApproval.rememberSig(reqSig);
+      if (sigFailed) erpShowToast('Nagawa ang PRF pero HINDI na-save ang pirma. Buksan sa PRF Monitor at i-click ang "Sign as Requestor".', 'danger');
+      else erpShowToast('✅ Signed — naghihintay na ng approval ng IVM Head', 'success');
     }
 
     try {

@@ -153,6 +153,7 @@ tr.row-stale { border-left-color:#dc2626; background:#fff7f7; color:#475569; }
 <script defer src="erp-nav.js"></script>
 <script defer src="erp-shortcuts.js"></script>
 <script defer src="erp-eprf.js"></script>
+<script defer src="prf-approval.js"></script>
 <script defer src="replenishment.js"></script>
 <script defer src="notif-alerts.js"></script>
 <script defer src="notifications.js"></script>
@@ -468,7 +469,7 @@ tr.row-stale { border-left-color:#dc2626; background:#fff7f7; color:#475569; }
           </div>
         </div>
 
-        <div class="row g-3 mb-3">
+        <div class="row g-3 mb-3" id="rpPrfSignatories">
           <div class="col-md-6">
             <label class="form-label fw-bold">Noted By <span class="text-muted small">(optional)</span></label>
             <input type="text" id="rpPrfNotedBy" class="form-control" placeholder="e.g. CYNTHIA A. CEREZO">
@@ -510,6 +511,19 @@ tr.row-stale { border-left-color:#dc2626; background:#fff7f7; color:#475569; }
             </thead>
             <tbody id="rpPrfItemsBody"></tbody>
           </table>
+        </div>
+      </div>
+      <!-- E-signature ng requestor (paperless PRF) — lalabas lang kapag naka-install ang prf-approval.sql -->
+      <div class="px-3 pb-3" id="rpSigBlock" style="display:none;">
+        <div class="border rounded-3 p-3">
+          <label class="form-label fw-bold mb-1"><i class="bi bi-pen me-1"></i>E-signature ng Requestor <span class="text-muted small">(Prepared By)</span> <span class="text-danger">*</span></label>
+          <div class="form-text mb-2">Pagkatapos mong pumirma: <b>IVM Head</b> → <b>Plant Manager</b> ang pipirma sa system. Hindi na kailangang i-print para pirmahan.</div>
+          <div id="rpSigPad" style="max-width:560px;"></div>
+          <div class="d-flex flex-wrap gap-2 align-items-center mt-2">
+            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="rpSigClear()"><i class="bi bi-eraser"></i> Clear</button>
+            <button type="button" class="btn btn-sm btn-outline-primary" id="rpSigSavedBtn" style="display:none;" onclick="rpSigUseSaved()"><i class="bi bi-person-check"></i> Gamitin ang naka-save kong pirma</button>
+            <div class="form-check ms-2 mb-0"><input class="form-check-input" type="checkbox" id="rpSigRemember"><label class="form-check-label small" for="rpSigRemember">I-save ang pirma ko sa device na ito</label></div>
+          </div>
         </div>
       </div>
       <div class="modal-footer">
