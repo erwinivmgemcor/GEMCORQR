@@ -100,7 +100,7 @@
           // E-PRF: Procurement (read-only role) may ACKNOWLEDGE an emergency PRF — PATCH on prf_documents with the two ack fields only
           var _body = (init && typeof init.body === 'string') ? init.body : '';
           // MRIF BUDGET: requesters ask for approval and the approver decides (who may decide is checked in the page); plant-monitor comments are open to every role
-          var mbWrite = (m === 'POST' || m === 'PATCH') && /\/rest\/v1\/erp_mrif_budget_(requests|log)/.test(url);
+          var mbWrite = (m === 'POST' || m === 'PATCH') && /\/rest\/v1\/erp_mrif_budget_(requests|log|sof)/.test(url);
           var plantCm = (m === 'POST' || m === 'DELETE') && /\/rest\/v1\/erp_plant_comments/.test(url);
           var eprfAck = m === 'PATCH' && /\/rest\/v1\/prf_documents\?id=eq\./.test(url) && /^\{\s*"emergency_ack_by"\s*:\s*"[^"]*"\s*,\s*"emergency_ack_at"\s*:\s*"[^"]*"\s*\}$/.test(_body);
           // PRF APPROVAL (paperless): a read-only role that is the IVM Head / Plant Manager may sign or reject on PRF Monitor.

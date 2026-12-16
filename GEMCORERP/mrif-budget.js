@@ -1,8 +1,11 @@
 // ============================================================
 // GEMCOR ERP — MRIF Material Budget Lock  (shared module, window.MB)
 //
-//   Material budget of a SOF = SOF Amount x (1 - target GP%) x material %
-//   Example: PO 100,000 -> allowable cost 80,000 -> material budget 59,200 (74% of 80,000)
+//   Budget for COGS      = SOF Amount - GP Amount            (GP Amount is entered per SOF; blank = default GP % of the SOF Amount)
+//   Labor & overhead     = 26% of the FabMat/Consu amount     (entered per SOF; components carry NO 26%)
+//   Budget for MATERIALS = Budget for COGS - Labor & overhead
+//   Example (Lomarkeen SOF 13564): 5,650,000 - 1,193,892.31 = 4,456,107.69 COGS; 26% of 1,400,000 = 364,000; materials budget = 4,092,107.69
+//   A SOF whose FabMat/Consu amount is not entered yet is NOT locked (status "Needs budget details").
 //
 //   What counts as "used":   Project Cost of the SOF (MRIF issued - MRS returned, all JOs, from v_project_costing)
 //                          + open balance of MRIFs still PENDING / PARTIAL (requested - issued) x unit cost
@@ -20,7 +23,7 @@
 (function () {
   'use strict';
 
-  var DEF = { gp: 20, mat: 74, warn: 90, lock: 100, approvers: ['YHET'], mgmtApprove: false };
+  var DEF = { gp: 20, oh: 26, warn: 90, lock: 100, approvers: ['YHET'], mgmtApprove: false };
   var _cfg = null, _cfgAt = 0, _last = null;
 
   // ───────────── helpers ─────────────
@@ -42,12 +45,12 @@
   // ───────────── settings ─────────────
   async function config(force) {
     if (!force && _cfg && Date.now() - _cfgAt < 60000) return _cfg;
-    var c = { gp: DEF.gp, mat: DEF.mat, warn: DEF.warn, lock: DEF.lock, approvers: DEF.approvers.slice(), mgmtApprove: DEF.mgmtApprove, ready: true };
+    var c = { gp: DEF.gp, oh: DEF.oh, warn: DEF.warn, lock: DEF.lock, approvers: DEF.approvers.slice(), mgmtApprove: DEF.mgmtApprove, ready: true };
     try {
       var rows = await erpFetch('erp_mrif_budget_settings', 'select=key,value&limit=50') || [], m = {};
       rows.forEach(function (r) { m[r.key] = r.value; });
       var f = function (k, d, lo, hi) { var n = parseFloat(m[k]); return isFinite(n) && n >= lo && n <= hi ? n : d; };
-      c.gp = f('gp_pct', DEF.gp, 0, 95); c.mat = f('material_pct', DEF.mat, 1, 100);
+      c.gp = f('gp_pct', DEF.gp, 0, 95); c.oh = f('overhead_pct', DEF.oh, 0, 90);
       c.warn = f('warn_pct', DEF.warn, 1, 500); c.lock = f('lock_pct', DEF.lock, 1, 500);
       if (c.warn >= c.lock) c.warn = Math.max(1, c.lock - 10);
       if (m.approvers != null) c.approvers = String(m.approvers).split(/[,;\n]+/).map(function (x) { return x.replace(/\s+/g, ' ').trim(); }).filter(Boolean);
@@ -56,7 +59,6 @@
       c.ready = false; c.error = String(e && e.message || e);
       console.warn('[MRIF budget] settings table not available — run mrif-budget.sql. The budget lock is OFF until then.', c.error);
     }
-    c.factor = (1 - c.gp / 100) * (c.mat / 100);
     _cfg = c; _cfgAt = Date.now();
     return c;
   }
@@ -66,6 +68,35 @@
     return !!(cfg.mgmtApprove && m.role === 'management');
   }
   function canEditSettings() { var r = me().role; return r === 'management' || r === 'dev' || localStorage.getItem('ivm_isAdmin') === 'true'; }
+
+  // ───────────── the formula ─────────────
+  // det = { fab: number|null, gp: number|null }  → null when the FabMat/Consu amount is not entered yet
+  function budgetOf(amount, det, cfg) {
+    if (!(amount > 0) || !det || det.fab == null) return null;
+    var gp = det.gp != null ? det.gp : amount * cfg.gp / 100, cogs = amount - gp, oh = det.fab * cfg.oh / 100, bud = cogs - oh;
+    if (!(bud > 0)) return null;
+    return { gp: gp, gpDefault: det.gp == null, cogs: cogs, fab: det.fab, oh: oh, budget: bud };
+  }
+  async function loadDetails(list) {
+    var map = {}, add = function (rows) { (rows || []).forEach(function (r) { var k = key(r.sof_no); if (k) map[k] = { fab: r.fabmat_amount == null ? null : num(r.fabmat_amount), gp: r.gp_amount == null ? null : num(r.gp_amount), by: r.updated_by, at: r.updated_at }; }); };
+    try {
+      if (list) { for (var i = 0, parts = chunks(list, 80); i < parts.length; i++) add(await erpFetchAll('erp_mrif_budget_sof', 'select=sof_no,fabmat_amount,gp_amount,updated_by,updated_at&sof_no=in.(' + encodeURIComponent(inList(parts[i])) + ')&order=sof_no.asc')); }
+      else add(await erpFetchAll('erp_mrif_budget_sof', 'select=sof_no,fabmat_amount,gp_amount,updated_by,updated_at&order=sof_no.asc'));
+    } catch (e) { console.warn('[MRIF budget] erp_mrif_budget_sof not available — run the updated mrif-budget.sql', e && e.message); }
+    return map;
+  }
+  function canEditDetails(cfg) { return canEditSettings() || isApprover(cfg); }
+  async function saveDetails(sof, fab, gp, amount) {
+    var cfg = await config(true);
+    if (!canEditDetails(cfg)) throw new Error('Only Management, Dev or the approver can change the budget details.');
+    if (!(fab >= 0)) throw new Error('Enter the FabMat/Consu amount (0 if the SOF is components only).');
+    if (gp != null && !(gp >= 0 && (!(amount > 0) || gp < amount))) throw new Error('The GP amount must be between 0 and the SOF amount.');
+    if (amount > 0) { var b = budgetOf(amount, { fab: fab, gp: gp }, cfg); if (!b) throw new Error('With these numbers the material budget would be zero or negative.'); }
+    var old = (await loadDetails([key(sof)]))[key(sof)];
+    await erpFetch('erp_mrif_budget_sof', 'on_conflict=sof_no', { method: 'POST', headers: { 'Prefer': 'resolution=merge-duplicates,return=representation' },
+      body: { sof_no: key(sof), fabmat_amount: fab, gp_amount: gp, updated_by: who(), updated_at: new Date().toISOString() } });
+    await log('BUDGET_SET', { sof: key(sof), note: 'FabMat/Consu ' + peso(fab) + (gp != null ? ', GP ' + peso(gp) : ', default GP') + (old && old.fab != null ? ' (was FabMat ' + peso(old.fab) + (old.gp != null ? ', GP ' + peso(old.gp) : '') + ')' : '') });
+  }
 
   // ───────────── data ─────────────
   async function loadAmounts(list) {
@@ -130,7 +161,7 @@
     var cfg = await config(), sof = key(sofNo), out = { sof: sof, cfg: cfg, items: items || [] };
     if (!cfg.ready) { out.state = 'OFF'; return out; }
     if (!sof) { out.state = 'NOSOF'; return out; }
-    var res = await Promise.all([loadAmounts([sof]), loadUsed([sof]), loadOpen([sof]), loadRequests([sof], 'PENDING,APPROVED')]);
+    var res = await Promise.all([loadAmounts([sof]), loadUsed([sof]), loadOpen([sof]), loadRequests([sof], 'PENDING,APPROVED'), loadDetails([sof])]);
     var amount = res[0].map[sof] || 0;
     out.amount = amount; out.source = res[0].source;
     out.used = res[1][sof] || 0; out.open = res[2][sof] || 0;
@@ -141,7 +172,9 @@
     out.req = 0; out.noCost = [];
     (items || []).forEach(function (i) { var c = costs[i.code] || 0; if (!(c > 0)) out.noCost.push(i.code); out.req += num(i.qty) * c; });
     if (!(amount > 0)) { out.state = 'NOBUDGET'; return out; }
-    out.budget = amount * cfg.factor;
+    var bd = budgetOf(amount, res[4][sof], cfg);
+    if (!bd) { out.state = 'NODETAILS'; out.details = res[4][sof] || null; return out; }
+    out.bd = bd; out.budget = bd.budget;
     out.projected = out.used + out.open + out.req;
     out.pct = out.projected / out.budget * 100;
     out.pctNow = (out.used + out.open) / out.budget * 100;
@@ -193,10 +226,12 @@
     if (r.state === 'OFF') return '';
     if (r.state === 'NOSOF') return '<div class="small text-muted"><i class="bi bi-info-circle me-1"></i>No SOF No. — the material budget cannot be checked.</div>';
     if (r.state === 'NOBUDGET') return '<div class="small text-muted"><i class="bi bi-info-circle me-1"></i>SOF ' + esc(r.sof) + ' has no SOF Amount on the ' + esc(r.source || 'SOF') + ' sheet — the material budget cannot be checked.</div>';
+    if (r.state === 'NODETAILS') return '<div class="small" style="border:1px solid #d9770655;background:#d9770612;border-radius:10px;padding:8px 12px"><b style="color:#b45309"><i class="bi bi-exclamation-triangle me-1"></i>Material budget not set for SOF ' + esc(r.sof) + '</b><div class="text-muted">The FabMat/Consu amount of this SOF is not entered yet, so the budget lock is not active. Management or the Plant Manager can enter it on the MRIF Material Budget page.</div></div>';
     var t = STATE_TXT[r.state], c = CLR[r.state], pct = withReq ? r.pct : r.pctNow;
     return '<div class="small" style="border:1px solid ' + c + '55;background:' + c + '12;border-radius:10px;padding:8px 12px">' +
       '<div class="d-flex justify-content-between flex-wrap gap-2"><b style="color:' + c + '"><i class="bi ' + t[0] + ' me-1"></i>' + t[1] + '</b><span>Material budget <b>' + peso(r.budget) + '</b> &middot; SOF ' + esc(r.sof) + '</span></div>' +
       bar({ pct: pct, pctNow: pct, cfg: r.cfg, approval: r.approval }) +
+      (r.bd ? '<div class="text-muted" style="font-size:.72rem">SOF ' + peso(r.amount) + ' \u2212 GP ' + peso(r.bd.gp) + ' = COGS ' + peso(r.bd.cogs) + ' \u2212 ' + r.cfg.oh + '% of FabMat/Consu ' + peso(r.bd.fab) + ' (' + peso(r.bd.oh) + ') = materials ' + peso(r.bd.cogs - r.bd.oh) + '</div>' : '') +
       '<div class="d-flex justify-content-between flex-wrap gap-2 text-muted"><span>Used <b>' + peso(r.used + r.open) + '</b> (' + r.pctNow.toFixed(1) + '%)' + (withReq && r.req > 0 ? ' + this request <b>' + peso(r.req) + '</b> = ' + r.pct.toFixed(1) + '%' : '') + '</span>' +
       '<span>Remaining <b>' + peso(Math.max(0, r.budget - r.used - r.open - (withReq ? r.req : 0))) + '</b></span></div></div>';
   }
@@ -245,6 +280,7 @@
     _last = { r: r, jo: opts.joNo };
     if (r.state === 'OFF' || r.state === 'NOSOF') return true;
     if (r.state === 'NOBUDGET') { toast('SOF ' + r.sof + ' has no SOF Amount — the material budget was not checked.', 'warning'); return true; }
+    if (r.state === 'NODETAILS') { toast('SOF ' + r.sof + ': the FabMat/Consu amount is not entered yet, so the material budget was not checked.', 'warning'); return true; }
     if (r.state === 'OK' || r.state === 'APPROVED') return true;
 
     var cfg = r.cfg, am = isApprover(cfg);
@@ -300,16 +336,16 @@
   // ───────────── overview of all SOFs (mrif-budget.html) ─────────────
   async function overview() {
     var cfg = await config(true); if (!cfg.ready) return { cfg: cfg, rows: [] };
-    var res = await Promise.all([loadAmounts(null), loadUsed(null), loadOpen(null), loadRequests(null, 'PENDING,APPROVED'), erpFetchAll('v_project_costing', 'select=sof_no,jo_no,project_name,client_name,project_key&order=project_key.asc').catch(function () { return []; })]);
-    var amounts = res[0].map, used = res[1], open = res[2], reqs = res[3], info = {};
+    var res = await Promise.all([loadAmounts(null), loadUsed(null), loadOpen(null), loadRequests(null, 'PENDING,APPROVED'), erpFetchAll('v_project_costing', 'select=sof_no,jo_no,project_name,client_name,project_key&order=project_key.asc').catch(function () { return []; }), loadDetails(null)]);
+    var amounts = res[0].map, used = res[1], open = res[2], reqs = res[3], dets = res[5], info = {};
     (res[4] || []).forEach(function (p) { var k = key(p.sof_no); if (!k) return; var i = info[k] || (info[k] = { jos: {}, client: '', project: '' }); if (p.jo_no) i.jos[p.jo_no] = 1; if (!i.client && p.client_name) i.client = p.client_name; if (!i.project && p.project_name) i.project = p.project_name; });
     var sofs = {}; [used, open].forEach(function (m) { Object.keys(m).forEach(function (k) { sofs[k] = 1; }); });
     var appr = {}, pend = {}; reqs.forEach(function (q) { if (q.status === 'APPROVED' && !appr[q.sof_no]) appr[q.sof_no] = q; if (q.status === 'PENDING' && !pend[q.sof_no]) pend[q.sof_no] = q; });
     Object.keys(appr).concat(Object.keys(pend)).forEach(function (k) { sofs[k] = 1; });
     var rows = Object.keys(sofs).map(function (k) {
-      var amt = amounts[k] || 0, bud = amt > 0 ? amt * cfg.factor : null, u = used[k] || 0, o = open[k] || 0, pct = bud ? (u + o) / bud * 100 : null, i = info[k] || { jos: {} };
-      return { sof: k, amount: amt, budget: bud, used: u, open: o, pct: pct, client: i.client || '', project: i.project || '', jos: Object.keys(i.jos || {}),
-        state: bud ? stateOf(pct, cfg, !!appr[k]) : 'NOBUDGET', approval: appr[k] || null, pending: pend[k] || null };
+      var amt = amounts[k] || 0, bd = budgetOf(amt, dets[k], cfg), bud = bd ? bd.budget : null, u = used[k] || 0, o = open[k] || 0, pct = bud ? (u + o) / bud * 100 : null, i = info[k] || { jos: {} };
+      return { sof: k, amount: amt, bd: bd, det: dets[k] || null, budget: bud, used: u, open: o, pct: pct, client: i.client || '', project: i.project || '', jos: Object.keys(i.jos || {}),
+        state: bud ? stateOf(pct, cfg, !!appr[k]) : (amt > 0 ? 'NODETAILS' : 'NOBUDGET'), approval: appr[k] || null, pending: pend[k] || null };
     });
     rows.sort(function (a, b) { return (b.pct == null ? -1 : b.pct) - (a.pct == null ? -1 : a.pct); });
     return { cfg: cfg, rows: rows, source: res[0].source };
@@ -322,5 +358,5 @@
   }
 
   window.MB = { config: config, isApprover: isApprover, canEditSettings: canEditSettings, check: check, gate: gate, noteSubmitted: noteSubmitted, showCard: showCard,
-    cardHtml: cardHtml, overview: overview, decide: decide, saveSettings: saveSettings, loadRequests: loadRequests, log: log, peso: peso, esc: esc, me: me, who: who };
+    cardHtml: cardHtml, overview: overview, budgetOf: budgetOf, saveDetails: saveDetails, canEditDetails: canEditDetails, modal: modal, decide: decide, saveSettings: saveSettings, loadRequests: loadRequests, log: log, peso: peso, esc: esc, me: me, who: who };
 })();

@@ -121,7 +121,7 @@ Each role lands on its own home page, and an access guard restricts pages by rol
 | My Requests | Requester's own dashboard |
 | Edit Requests | Permission workflow for changing submitted documents |
 | SOF Tracker and Project Costing | Track SOFs and compute cost per JO or SOF (MRIF issued minus MRS returned) |
-| MRIF Material Budget | Material budget per SOF (SOF Amount × 80% × 74%): warning at 90%, lock at 100% until the Plant Manager approves, with a full log |
+| MRIF Material Budget | Material budget per SOF ((SOF Amount − GP) − 26% of FabMat/Consu, entered per SOF): warning at 90%, lock at 100% until the Plant Manager approves, with a full log |
 | Operations Floor | Live view of who is working on what, from requests, locks and print log |
 
 ### 5.2 Inventory

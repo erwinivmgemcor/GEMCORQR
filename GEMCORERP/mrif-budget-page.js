@@ -31,7 +31,7 @@ async function mbpLoad() {
   try {
     var cfg = await MB.config(true); _mbp.cfg = cfg; _mbp.amApprover = MB.isApprover(cfg);
     document.getElementById('mbpTabSettings').style.display = (MB.canEditSettings() || _mbp.amApprover) ? '' : 'none';
-    document.getElementById('mbpFormula').innerHTML = 'Material budget = SOF Amount &times; (1 &minus; ' + cfg.gp + '% GP) &times; ' + cfg.mat + '% = <b>' + (cfg.factor * 100).toFixed(1) + '%</b> of the PO &middot; warning at ' + cfg.warn + '% &middot; lock at ' + cfg.lock + '%';
+    document.getElementById('mbpFormula').innerHTML = 'Materials budget = (SOF Amount &minus; GP Amount) &minus; ' + cfg.oh + '% of FabMat/Consu &middot; components carry no ' + cfg.oh + '% &middot; warning at ' + cfg.warn + '% &middot; lock at ' + cfg.lock + '%';
     if (!cfg.ready) {
       document.getElementById('mbpBanner').innerHTML = '<div class="alert alert-warning"><i class="bi bi-exclamation-triangle-fill me-1"></i><b>The budget lock is not active yet.</b> Run <code>mrif-budget.sql</code> in the Supabase SQL Editor, then refresh. Until then MRIF requests are not blocked.</div>';
       ['mbpKLock', 'mbpKWarn', 'mbpKAppr', 'mbpKPend'].forEach(function (id) { document.getElementById(id).textContent = '—'; });
@@ -104,7 +104,7 @@ async function mbpDecide(id, status) {
 }
 
 // ───────────── SOF budgets ─────────────
-var MBP_LBL = { OK: 'Normal', WARN: 'Warning', LOCK: 'Locked', APPROVED: 'Open by approval', NOBUDGET: 'No SOF amount' };
+var MBP_LBL = { OK: 'Normal', WARN: 'Warning', LOCK: 'Locked', APPROVED: 'Open by approval', NODETAILS: 'Needs budget details', NOBUDGET: 'No SOF amount' };
 function mbpSetFilter(f) { _mbp.filter = f; mbpRenderBudgets(); }
 function mbpSearch(v) { _mbp.q = String(v || '').toLowerCase(); mbpRenderBudgets(true); }
 function mbpRenderBudgets(keepFocus) {
@@ -119,22 +119,67 @@ function mbpRenderBudgets(keepFocus) {
     return '<button class="mbp-chip' + (_mbp.filter === c[0] ? ' on' : '') + '" onclick="mbpSetFilter(\'' + c[0] + '\')">' + c[1] + ' (' + (cnt[c[0]] || 0) + ')</button>';
   }).join(' ');
   var h = '<div class="d-flex flex-wrap gap-2 align-items-center mb-3">' + chips + '<input id="mbpQ" class="form-control form-control-sm ms-auto" style="max-width:260px" placeholder="Search SOF, JO, client, project…" value="' + mbpEsc(_mbp.q) + '" oninput="mbpSearch(this.value)"></div>' +
-    '<div class="erp-table-wrap"><table class="erp-table"><thead><tr><th>SOF</th><th>Client / Project</th><th class="text-end">SOF Amount</th><th class="text-end">Material budget</th><th class="text-end">Used</th><th class="text-end">Open requests</th><th style="min-width:140px">% of budget</th><th>Status</th></tr></thead><tbody>' +
+    '<div class="erp-table-wrap"><table class="erp-table"><thead><tr><th>SOF</th><th>Client / Project</th><th class="text-end">SOF Amount</th><th class="text-end">GP</th><th class="text-end">FabMat/Consu</th><th class="text-end">Material budget</th><th class="text-end">Used</th><th class="text-end">Open requests</th><th style="min-width:140px">% of budget</th><th>Status</th><th></th></tr></thead><tbody>' +
     (shown.length ? shown.slice(0, 400).map(function (r) {
       var pct = r.pct, c = r.state === 'LOCK' ? '#dc2626' : r.state === 'APPROVED' ? '#7c3aed' : r.state === 'WARN' ? '#d97706' : '#16a34a';
       return '<tr><td><b>' + mbpEsc(r.sof) + '</b>' + (r.jos.length ? '<div class="small text-muted">JO ' + mbpEsc(r.jos.slice(0, 3).join(', ')) + (r.jos.length > 3 ? ' +' + (r.jos.length - 3) : '') + '</div>' : '') + '</td>' +
         '<td>' + mbpEsc(r.client || '—') + (r.project ? '<div class="small text-muted">' + mbpEsc(r.project) + '</div>' : '') + '</td>' +
-        '<td class="text-end">' + (r.amount ? MB.peso(r.amount) : '—') + '</td><td class="text-end">' + (r.budget ? MB.peso(r.budget) : '—') + '</td><td class="text-end">' + MB.peso(r.used) + '</td><td class="text-end">' + (r.open ? MB.peso(r.open) : '—') + '</td>' +
+        '<td class="text-end">' + (r.amount ? MB.peso(r.amount) : '—') + '</td>' +
+        '<td class="text-end">' + (r.bd ? MB.peso(r.bd.gp) + (r.bd.gpDefault ? '<div class="small text-muted">default ' + _mbp.cfg.gp + '%</div>' : '') : '—') + '</td>' +
+        '<td class="text-end">' + (r.det && r.det.fab != null ? (r.det.fab === 0 ? '<span class="text-muted">components</span>' : MB.peso(r.det.fab)) : '—') + '</td>' +
+        '<td class="text-end">' + (r.budget ? MB.peso(r.budget) + '<div class="small text-muted">COGS ' + MB.peso(r.bd.cogs) + ' &minus; ' + MB.peso(r.bd.oh) + '</div>' : '—') + '</td><td class="text-end">' + MB.peso(r.used) + '</td><td class="text-end">' + (r.open ? MB.peso(r.open) : '—') + '</td>' +
         '<td>' + (pct == null ? '<span class="text-muted">—</span>' : '<div class="small fw-semibold">' + pct.toFixed(1) + '%</div><div class="mbp-bar"><i style="width:' + Math.min(100, pct).toFixed(1) + '%;background:' + c + '"></i></div>') + '</td>' +
-        '<td><span class="mbp-pill mbp-' + r.state + '">' + MBP_LBL[r.state] + '</span>' + (r.pending ? '<div class="small text-muted mt-1">approval requested</div>' : '') + '</td></tr>';
-    }).join('') : '<tr><td colspan="8" class="erp-empty">No SOFs match.</td></tr>') + '</tbody></table></div>' +
-    '<div class="small text-muted mt-2">Used = MRIF issued minus MRS returned, all JOs of the SOF (same as Project Costing). Open requests = MRIFs still PENDING / PARTIAL, valued at the item unit cost. Amounts come from the ' + mbpEsc(_mbp.ov.source || 'SOF') + ' sheet.' + (shown.length > 400 ? ' Showing the first 400.' : '') + '</div>';
+        '<td><span class="mbp-pill mbp-' + r.state + '">' + MBP_LBL[r.state] + '</span>' + (r.pending ? '<div class="small text-muted mt-1">approval requested</div>' : '') + '</td>' +
+        '<td>' + (r.amount && MB.canEditDetails(_mbp.cfg) ? '<button class="btn btn-sm btn-outline-primary" onclick="mbpEditSof(\'' + mbpEsc(r.sof) + '\')"><i class="bi bi-pencil-square me-1"></i>' + (r.det && r.det.fab != null ? 'Edit' : 'Set') + '</button>' : '') + '</td></tr>';
+    }).join('') : '<tr><td colspan="11" class="erp-empty">No SOFs match.</td></tr>') + '</tbody></table></div>' +
+    '<div class="small text-muted mt-2">Budget = (SOF Amount &minus; GP) &minus; ' + _mbp.cfg.oh + '% of FabMat/Consu. A SOF stays unlocked until its FabMat/Consu amount is entered (enter 0 if it is components only). Used = MRIF issued minus MRS returned, all JOs of the SOF (same as Project Costing). Open requests = MRIFs still PENDING / PARTIAL, valued at the item unit cost. Amounts come from the ' + mbpEsc(_mbp.ov.source || 'SOF') + ' sheet.' + (shown.length > 400 ? ' Showing the first 400.' : '') + '</div>';
   document.getElementById('mbpPaneBudgets').innerHTML = h;
   if (keepFocus) { var q = document.getElementById('mbpQ'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }
 }
 
+// ───────────── Budget details of one SOF (FabMat/Consu + GP) ─────────────
+function mbpEditSof(sof) {
+  var r = _mbp.ov.rows.filter(function (x) { return x.sof === sof; })[0]; if (!r) return;
+  var c = _mbp.cfg, old = document.getElementById('mbpEdit'); if (old) old.remove();
+  var fab = r.det && r.det.fab != null ? r.det.fab : '', gp = r.det && r.det.gp != null ? r.det.gp : '';
+  var d = document.createElement('div'); d.id = 'mbpEdit';
+  d.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:2000;display:flex;align-items:center;justify-content:center;padding:16px';
+  d.innerHTML = '<div style="background:#fff;border-radius:14px;max-width:520px;width:100%;padding:20px 22px;box-shadow:0 20px 60px rgba(0,0,0,.3)">' +
+    '<div class="d-flex justify-content-between align-items-start mb-2"><div><div class="fw-bold" style="font-size:1.05rem">Material budget · SOF ' + mbpEsc(sof) + '</div><div class="small text-muted">' + mbpEsc(r.client || '') + ' · SOF Amount <b>' + MB.peso(r.amount) + '</b></div></div><button class="btn-close" onclick="document.getElementById(\'mbpEdit\').remove()"></button></div>' +
+    '<label class="form-label small fw-semibold mt-2 mb-1">FabMat/Consu amount</label>' +
+    '<input type="number" id="mbeFab" class="form-control" min="0" step="0.01" placeholder="e.g. 1400000 — enter 0 if components only" value="' + fab + '" oninput="mbpEditCalc()">' +
+    '<div class="small text-muted mb-2">The ' + c.oh + '% labor &amp; overhead is taken from this amount only. Components = 0 (no ' + c.oh + '%).</div>' +
+    '<label class="form-label small fw-semibold mb-1">GP amount</label>' +
+    '<input type="number" id="mbeGp" class="form-control" min="0" step="0.01" placeholder="blank = ' + c.gp + '% of the SOF Amount (' + MB.peso(r.amount * c.gp / 100) + ')" value="' + gp + '" oninput="mbpEditCalc()">' +
+    '<div id="mbeCalc" class="mt-3 small" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px"></div>' +
+    '<div class="d-flex justify-content-end gap-2 mt-3"><button class="btn btn-light" onclick="document.getElementById(\'mbpEdit\').remove()">Cancel</button><button class="btn btn-primary" id="mbeSave" onclick="mbpEditSave(\'' + mbpEsc(sof) + '\')"><i class="bi bi-check2 me-1"></i>Save</button></div></div>';
+  document.body.appendChild(d); d._amt = r.amount; mbpEditCalc();
+}
+function mbpEditRead() {
+  var f = document.getElementById('mbeFab').value.trim(), g = document.getElementById('mbeGp').value.trim();
+  return { fab: f === '' ? null : parseFloat(f), gp: g === '' ? null : parseFloat(g), amt: document.getElementById('mbpEdit')._amt };
+}
+function mbpEditCalc() {
+  var v = mbpEditRead(), c = _mbp.cfg, box = document.getElementById('mbeCalc'), btn = document.getElementById('mbeSave');
+  if (v.fab == null || isNaN(v.fab) || v.fab < 0) { box.innerHTML = '<span class="text-muted">Enter the FabMat/Consu amount to see the material budget.</span>'; btn.disabled = true; return; }
+  var b = MB.budgetOf(v.amt, { fab: v.fab, gp: (v.gp == null || isNaN(v.gp)) ? null : v.gp }, c);
+  if (!b || (v.gp != null && (v.gp < 0 || v.gp >= v.amt))) { box.innerHTML = '<span class="text-danger">These numbers give no material budget. Check the GP and FabMat/Consu amounts.</span>'; btn.disabled = true; return; }
+  btn.disabled = false;
+  box.innerHTML = '<div class="d-flex justify-content-between"><span>SOF Amount</span><b>' + MB.peso(v.amt) + '</b></div>' +
+    '<div class="d-flex justify-content-between"><span>GP Amount' + (b.gpDefault ? ' (default ' + c.gp + '%)' : '') + '</span><b>&minus; ' + MB.peso(b.gp) + '</b></div>' +
+    '<div class="d-flex justify-content-between border-top mt-1 pt-1"><span>Budget for COGS</span><b>' + MB.peso(b.cogs) + '</b></div>' +
+    '<div class="d-flex justify-content-between"><span>' + c.oh + '% labor &amp; overhead of FabMat/Consu ' + MB.peso(b.fab) + '</span><b>&minus; ' + MB.peso(b.oh) + '</b></div>' +
+    '<div class="d-flex justify-content-between border-top mt-1 pt-1" style="font-size:1rem"><span class="fw-semibold">Budget for materials</span><b style="color:#15803d">' + MB.peso(b.budget) + '</b></div>' +
+    '<div class="text-muted mt-1">Warning at ' + MB.peso(b.budget * c.warn / 100) + ' · locked at ' + MB.peso(b.budget * c.lock / 100) + '</div>';
+}
+async function mbpEditSave(sof) {
+  var v = mbpEditRead();
+  try { await MB.saveDetails(sof, v.fab, (v.gp == null || isNaN(v.gp)) ? null : v.gp, v.amt); document.getElementById('mbpEdit').remove(); erpShowToast('Budget saved for SOF ' + sof + '.', 'success'); await mbpLoad(); }
+  catch (e) { erpShowToast(String(e && e.message || e), 'danger'); }
+}
+
 // ───────────── Log ─────────────
-var MBP_EV = { WARNING: ['mbp-WARN', 'Warning'], LOCKED: ['mbp-LOCK', 'Locked'], REQUESTED: ['mbp-NOBUDGET', 'Approval requested'], APPROVED: ['mbp-APPROVED', 'Approved'], REJECTED: ['mbp-LOCK', 'Rejected'], REVOKED: ['mbp-NOBUDGET', 'Re-locked'], SUBMITTED_OVER_BUDGET: ['mbp-APPROVED', 'MRIF under approval'] };
+var MBP_EV = { BUDGET_SET: ['mbp-APPROVED', 'Budget set'], WARNING: ['mbp-WARN', 'Warning'], LOCKED: ['mbp-LOCK', 'Locked'], REQUESTED: ['mbp-NOBUDGET', 'Approval requested'], APPROVED: ['mbp-APPROVED', 'Approved'], REJECTED: ['mbp-LOCK', 'Rejected'], REVOKED: ['mbp-NOBUDGET', 'Re-locked'], SUBMITTED_OVER_BUDGET: ['mbp-APPROVED', 'MRIF under approval'] };
 function mbpRenderLog() {
   var rows = _mbp.log;
   document.getElementById('mbpPaneLog').innerHTML = '<div class="erp-table-wrap"><table class="erp-table"><thead><tr><th>When</th><th>Event</th><th>SOF</th><th>JO</th><th>MRIF</th><th>By</th><th class="text-end">%</th><th>Note</th></tr></thead><tbody>' +
@@ -147,13 +192,13 @@ function mbpRenderLog() {
 // ───────────── Settings ─────────────
 function mbpRenderSettings() {
   var c = _mbp.cfg, can = MB.canEditSettings();
-  var ex = 100000 * c.factor;
+  var exFab = 1400000, exAmt = 5650000, exGp = 1193892.31, exCogs = exAmt - exGp, exOh = exFab * c.oh / 100, ex = exCogs - exOh;
   document.getElementById('mbpPaneSettings').innerHTML =
     '<div class="erp-card" style="padding:18px 20px;max-width:760px">' +
-    '<div class="mbp-formula mb-3">Example: PO <b>&#8369;100,000</b> &rarr; target GP ' + c.gp + '% = &#8369;' + (100000 * c.gp / 100).toLocaleString('en-PH') + ' &rarr; allowable cost <b>&#8369;' + (100000 * (1 - c.gp / 100)).toLocaleString('en-PH') + '</b> &rarr; materials ' + c.mat + '% = <b>' + MB.peso(ex) + '</b> material budget. Warning at <b>' + MB.peso(ex * c.warn / 100) + '</b>, locked at <b>' + MB.peso(ex * c.lock / 100) + '</b>.</div>' +
+    '<div class="mbp-formula mb-3">Example: SOF <b>' + MB.peso(exAmt) + '</b> &minus; GP ' + MB.peso(exGp) + ' = COGS <b>' + MB.peso(exCogs) + '</b> &minus; ' + c.oh + '% of FabMat/Consu ' + MB.peso(exFab) + ' (' + MB.peso(exOh) + ') = <b>' + MB.peso(ex) + '</b> material budget. Warning at <b>' + MB.peso(ex * c.warn / 100) + '</b>, locked at <b>' + MB.peso(ex * c.lock / 100) + '</b>. Components-only SOFs: FabMat/Consu = 0, so the whole COGS is the material budget.</div>' +
     '<div class="row g-3">' +
-    '<div class="col-6 col-md-3"><label class="form-label small fw-semibold">Target GP %</label><input type="number" id="mbsGp" class="form-control" min="0" max="95" step="0.5" value="' + c.gp + '"' + (can ? '' : ' disabled') + '></div>' +
-    '<div class="col-6 col-md-3"><label class="form-label small fw-semibold">Materials share %</label><input type="number" id="mbsMat" class="form-control" min="1" max="100" step="0.5" value="' + c.mat + '"' + (can ? '' : ' disabled') + '></div>' +
+    '<div class="col-6 col-md-3"><label class="form-label small fw-semibold">Default GP % (if no GP amount)</label><input type="number" id="mbsGp" class="form-control" min="0" max="95" step="0.5" value="' + c.gp + '"' + (can ? '' : ' disabled') + '></div>' +
+    '<div class="col-6 col-md-3"><label class="form-label small fw-semibold">Labor &amp; overhead % (of FabMat/Consu)</label><input type="number" id="mbsMat" class="form-control" min="0" max="90" step="0.5" value="' + c.oh + '"' + (can ? '' : ' disabled') + '></div>' +
     '<div class="col-6 col-md-3"><label class="form-label small fw-semibold">Warning at %</label><input type="number" id="mbsWarn" class="form-control" min="1" max="500" value="' + c.warn + '"' + (can ? '' : ' disabled') + '></div>' +
     '<div class="col-6 col-md-3"><label class="form-label small fw-semibold">Lock at %</label><input type="number" id="mbsLock" class="form-control" min="1" max="500" value="' + c.lock + '"' + (can ? '' : ' disabled') + '></div>' +
     '<div class="col-12"><label class="form-label small fw-semibold">Approvers (login usernames, separated by commas)</label><input type="text" id="mbsAppr" class="form-control" value="' + mbpEsc((c.approvers || []).join(', ')) + '"' + (can ? '' : ' disabled') + '></div>' +
@@ -163,12 +208,12 @@ function mbpRenderSettings() {
 async function mbpSaveSettings() {
   var v = function (id) { return document.getElementById(id).value.trim(); };
   var gp = parseFloat(v('mbsGp')), mat = parseFloat(v('mbsMat')), warn = parseFloat(v('mbsWarn')), lock = parseFloat(v('mbsLock')), ap = v('mbsAppr');
-  if (!(gp >= 0 && gp <= 95) || !(mat >= 1 && mat <= 100) || !(warn >= 1) || !(lock >= 1)) { erpShowToast('Please check the numbers.', 'warning'); return; }
+  if (!(gp >= 0 && gp <= 95) || !(mat >= 0 && mat <= 90) || !(warn >= 1) || !(lock >= 1)) { erpShowToast('Please check the numbers.', 'warning'); return; }
   if (warn >= lock) { erpShowToast('The warning % must be lower than the lock %.', 'warning'); return; }
   if (!ap) { erpShowToast('Add at least one approver (a login username).', 'warning'); return; }
   if (!confirm('Save the budget settings? They apply to every new MRIF request right away.')) return;
   try {
-    await MB.saveSettings({ gp_pct: gp, material_pct: mat, warn_pct: warn, lock_pct: lock, approvers: ap, management_can_approve: document.getElementById('mbsMgmt').checked ? 'yes' : 'no' });
+    await MB.saveSettings({ gp_pct: gp, overhead_pct: mat, warn_pct: warn, lock_pct: lock, approvers: ap, management_can_approve: document.getElementById('mbsMgmt').checked ? 'yes' : 'no' });
     erpShowToast('Settings saved.', 'success'); await mbpLoad();
   } catch (e) { erpShowToast('Could not save: ' + (e && e.message || e), 'danger'); }
 }
