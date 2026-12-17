@@ -1103,18 +1103,6 @@ function rpRenderPrfPlan(rows) {
     el.innerHTML = '<i class="bi bi-info-circle me-1"></i>No items yet — tick items in the list, or search below to add one.';
     return;
   }
-  // Paperless PRF: the requestor may sign now, or leave it and sign later on a tablet (menu: Sign PRF)
-  var reqSig = null, signLater = false;
-  if (_rpPaOn) {
-    if (_rpPad && _rpPad.dirty) {
-      reqSig = _rpPad.exportPng();
-      if (!reqSig) { erpShowToast('Masyadong maliit ang pirma — ulitin o i-Clear para pumirma mamaya.', 'warning'); return; }
-    } else {
-      if (!confirm('Walang pirma pa.\n\nMagagawa ang PRF at maghihintay ng pirma mo — puwede mong pirmahan sa tablet (menu: Sign PRF).\nHindi makakapirma ang IVM Head hangga\'t wala ang pirma mo.\n\nItuloy?')) return;
-      signLater = true;
-    }
-  }
-
   var plan = rpPlanFor(rows);
   var totalPrfs = plan.reduce(function(s, p) { return s + p.prfs; }, 0);
   var cats = plan.length ? plan[0].cats : {};
@@ -1284,6 +1272,18 @@ async function rpSubmitPrf() {
     return;
   }
   if (items.length === 0) { erpShowToast('No valid items to submit', 'warning'); return; }
+
+  // Paperless PRF: the requestor may sign now, or leave it and sign later on a tablet (menu: Sign PRF)
+  var reqSig = null, signLater = false;
+  if (_rpPaOn) {
+    if (_rpPad && _rpPad.dirty) {
+      reqSig = _rpPad.exportPng();
+      if (!reqSig) { erpShowToast('Masyadong maliit ang pirma — ulitin o i-Clear para pumirma mamaya.', 'warning'); return; }
+    } else {
+      if (!confirm('Walang pirma pa.\n\nMagagawa ang PRF at maghihintay ng pirma mo — puwede mong pirmahan sa tablet (menu: Sign PRF).\nHindi makakapirma ang IVM Head hangga\'t wala ang pirma mo.\n\nItuloy?')) return;
+      signLater = true;
+    }
+  }
 
   var plan = rpPlanFor(rows);
   var totalPrfs = plan.reduce(function(s, p) { return s + p.prfs; }, 0);
