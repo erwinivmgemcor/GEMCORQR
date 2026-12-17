@@ -1103,12 +1103,16 @@ function rpRenderPrfPlan(rows) {
     el.innerHTML = '<i class="bi bi-info-circle me-1"></i>No items yet — tick items in the list, or search below to add one.';
     return;
   }
-  // Paperless PRF: the requestor must sign before the PRF is created
-  var reqSig = null;
+  // Paperless PRF: the requestor may sign now, or leave it and sign later on a tablet (menu: Sign PRF)
+  var reqSig = null, signLater = false;
   if (_rpPaOn) {
-    if (!_rpPad || !_rpPad.dirty) { erpShowToast('Kailangan ng e-signature ng requestor. Pumirma muna sa signature box.', 'warning'); var sb = document.getElementById('rpSigBlock'); if (sb) sb.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
-    reqSig = _rpPad.exportPng();
-    if (!reqSig) { erpShowToast('Masyadong maliit ang pirma — ulitin.', 'warning'); return; }
+    if (_rpPad && _rpPad.dirty) {
+      reqSig = _rpPad.exportPng();
+      if (!reqSig) { erpShowToast('Masyadong maliit ang pirma — ulitin o i-Clear para pumirma mamaya.', 'warning'); return; }
+    } else {
+      if (!confirm('Walang pirma pa.\n\nMagagawa ang PRF at maghihintay ng pirma mo — puwede mong pirmahan sa tablet (menu: Sign PRF).\nHindi makakapirma ang IVM Head hangga\'t wala ang pirma mo.\n\nItuloy?')) return;
+      signLater = true;
+    }
   }
 
   var plan = rpPlanFor(rows);
@@ -1363,6 +1367,9 @@ async function rpSubmitPrf() {
       if (document.getElementById('rpSigRemember') && document.getElementById('rpSigRemember').checked) PrfApproval.rememberSig(reqSig);
       if (sigFailed) erpShowToast('Nagawa ang PRF pero HINDI na-save ang pirma. Buksan sa PRF Monitor at i-click ang "Sign as Requestor".', 'danger');
       else erpShowToast('✅ Signed — naghihintay na ng approval ng IVM Head', 'success');
+    }
+    else if (_rpPaOn && signLater) {
+      erpShowToast('PRF created. Pirmahan sa tablet: menu → Sign PRF (kailangan bago makapirma ang Head).', 'info');
     }
 
     try {

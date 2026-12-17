@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GEMCOR ERP — Sign PRF</title>
+
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1e3a5f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="erp-design-system.css">
+<link rel="stylesheet" href="erp-styles.css">
+<link rel="stylesheet" href="erp-nav.css">
+<link rel="stylesheet" href="erp-notif.css">
+
+<script src="erp-theme.js"></script>
+<script src="erp-guard.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<script defer src="erp-config.js"></script>
+<script defer src="erp-supabase.js"></script>
+<script defer src="erp-nav.js"></script>
+<script defer src="prf-approval.js"></script>
+<script defer src="prf-sign.js"></script>
+<script defer src="notif-alerts.js"></script>
+<script defer src="notifications.js"></script>
+<script defer src="js/update.js"></script>
+<style>
+  .ps-wrap{max-width:760px;margin:0 auto}
+  .ps-card{border:1px solid #e2e8f0;border-radius:14px;background:#fff;padding:16px;margin-bottom:12px;color:#0f172a}
+  .ps-card .no{font-weight:800;font-size:1.15rem}
+  .ps-card .meta{color:#64748b;font-size:.85rem}
+  .ps-sign{min-height:52px;font-size:1.05rem;font-weight:700}
+  .ps-items{margin-top:10px;font-size:.85rem;border-top:1px dashed #cbd5e1;padding-top:8px}
+  .ps-items div{display:flex;justify-content:space-between;gap:10px;padding:2px 0}
+  .ps-empty{text-align:center;color:#64748b;padding:40px 10px}
+  :root[data-theme="dark"] .ps-card{background:#1e293b;color:#e2e8f0;border-color:#334155}
+</style>
+</head>
+<body>
+
+<nav class="erp-topbar">
+  <div class="erp-topbar-left">
+    <img src="../gemcor-logo.png" alt="GEMCOR" class="erp-logo" onerror="this.style.display='none'">
+    <div>
+      <div class="erp-brand">GEMCOR ERP</div>
+      <div class="erp-brand-sub">Sign PRF <span class="badge-live">TABLET</span></div>
+    </div>
+  </div>
+  <div id="erpNavBar"></div>
+  <div class="erp-topbar-right">
+    <button class="erp-btn-icon" onclick="psLoad()" title="Refresh"><i class="bi bi-arrow-clockwise"></i></button>
+    <a href="replenishment.html" class="erp-btn-outline"><i class="bi bi-arrow-left"></i> <span>Replenishment</span></a>
+  </div>
+</nav>
+
+<div class="erp-container">
+  <div class="ps-wrap">
+    <div class="erp-page-header">
+      <div>
+        <div class="erp-page-title"><i class="bi bi-pen"></i><span>PRFs waiting for your signature</span></div>
+        <div class="erp-breadcrumb"><span>Pagkatapos mong pumirma, mapupunta ito sa IVM Head at sa Plant Manager.</span></div>
+      </div>
+    </div>
+
+    <div id="psNotice"></div>
+    <div id="psList"><div class="ps-empty"><span class="spinner-border spinner-border-sm"></span> Loading…</div></div>
+
+    <div class="text-center mt-2">
+      <button class="btn btn-sm btn-link" id="psShowAll" onclick="psToggleAll()">Hindi makita ang PRF ko? Ipakita lahat ng walang pirma</button>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

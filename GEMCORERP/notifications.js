@@ -323,6 +323,10 @@ async function fetchPrfApprovalNotifications() {
       out.push({ id: 'prf_pend_' + r.id + '_PM', type: 'prf_pending', icon: 'bi-pen', iconColor: '#f59e0b', title: (r.is_emergency ? '⚡ E-PRF' : 'PRF') + ' for your signature & approval',
         subtitle: sub, meta: urgent + 'Plant Manager · Noted by the Head · Requested by ' + (r.prepared_by || r.requestor || '—'), timestamp: r.head_approved_at || r.created_at, link: 'replenishment.html#prfs', docNo: r.prf_no });
     }
+    if (mine(r) && s === 'PENDING_HEAD' && !r.requester_signature) {
+      out.push({ id: 'prf_sign_' + r.id, type: 'prf_sign', icon: 'bi-pen', iconColor: '#2563eb', title: 'Your PRF is waiting for YOUR signature', subtitle: sub,
+        meta: 'Pirmahan sa tablet: menu → Sign PRF', timestamp: r.created_at, link: 'prf-sign.html', docNo: r.prf_no });
+    }
     if (mine(r)) {
       var t = r.approval_decided_at ? new Date(r.approval_decided_at).getTime() : 0;
       if (s === 'APPROVED' && t >= threeAgo) {

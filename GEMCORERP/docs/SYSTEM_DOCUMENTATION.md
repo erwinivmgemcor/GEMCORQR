@@ -1,7 +1,7 @@
 # GEMCOR ERP — System Documentation
 
 **Productivity Cup 2026 entry** · Reference: Memorandum GPI-HRD-45-26
-**Release:** 1.5.0 · **Last updated:** 2026-12-16 · Every change is recorded in [CHANGELOG.md](CHANGELOG.md)
+**Release:** 1.5.1 · **Last updated:** 2026-12-17 · Every change is recorded in [CHANGELOG.md](CHANGELOG.md)
 **System owner and developer:** Erwin Sister, Inventory Management Team, Greenmetal Electric Manufacturing Corp. (GEMCOR)
 
 ## 1. Executive Summary
@@ -116,7 +116,7 @@ Each role lands on its own home page, and an access guard restricts pages by rol
 | MRIF — Issuance | Request and issue materials, with JO or manual (no JO); verify and edit quantities, correct items, cancel with reason, bulk print |
 | MRR — Receiving | Record received materials, with JO-less manual entry, edit and void with reason, transmittal numbers |
 | MRS — Returns | Return materials to the warehouse, verification step, cancel with reason |
-| Replenishment and PRFs | List of items needing purchase, PRF creation with the requestor's e-signature, paperless Head and Plant Manager approval, emergency PRF (E-PRF) with acknowledgement |
+| Replenishment and PRFs | List of items needing purchase, PRF creation with the requestor's e-signature (now or later on a tablet, page Sign PRF), paperless Head and Plant Manager approval, emergency PRF (E-PRF) with acknowledgement |
 | All Requests | One list of every document with status. Pending requests filed in the last 48 hours are pinned to the top of "Latest first" with a green NEW tag, so Warehouse sees them at once |
 | My Requests | Requester's own dashboard |
 | Edit Requests | Permission workflow for changing submitted documents |
@@ -193,7 +193,7 @@ A PRF moves through a fixed chain: **Requestor (Prepared By), then IVM Head (Not
 
 ```mermaid
 flowchart TD
-    R["Requestor creates the PRF<br/>and e-signs (required)"] --> H["IVM Head signs<br/>Noted By"]
+    R["Requestor creates the PRF<br/>and e-signs now, or later on a tablet"] --> H["IVM Head signs<br/>Noted By"]
     H --> P["Plant Manager signs<br/>Approved By, after the Head"]
     P --> A["Fully approved<br/>Procurement and Warehouse can process items"]
     H -. reject .-> X["Rejected<br/>reason recorded"]
@@ -202,7 +202,7 @@ flowchart TD
     S --> H
 ```
 
-- The requestor draws an e-signature when creating the PRF; without it the PRF is not created.
+- The requestor draws an e-signature when creating the PRF, or skips it and signs later on a tablet (page **Sign PRF**, which lists the requestor's unsigned PRFs and shows the items being signed). The IVM Head cannot sign until the requestor has.
 - Each approver signs on screen and sees a bell alert when it is their turn. The Plant Manager cannot sign before the Head; a database rule enforces this order as well as the screen.
 - Signatures are stored with the PRF and printed above each printed name; the names come from the people who actually signed. An unapproved PRF prints a "for approval" notice.
 - Item status on a PRF cannot be changed until it is fully approved (one switch in `prf-approval.js`).

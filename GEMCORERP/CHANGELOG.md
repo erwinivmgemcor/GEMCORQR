@@ -2,17 +2,30 @@
 
 Every change or addition to the system is recorded here, newest first. Each entry lists what changed, why it matters, the files to upload, and any SQL to run in the Supabase SQL Editor. Release numbers: a new feature raises the release by 0.1, a fix by 0.01. IDs (CL-nnn) are permanent.
 
-## [1.6.0] - 2026-12-16
+## [1.6.0] - 2026-12-17
 
 ### Added
-- **CL-015 · MRIF Material Budget Lock.** Each SOF now has a material budget: **(SOF Amount − GP Amount) − 26% of the FabMat/Consu amount**. The GP amount and the FabMat/Consu amount are entered per SOF on the MRIF Material Budget page (a blank GP uses the default 20% of the SOF Amount). The 26% labor and overhead applies to FabMat/Consu only; components carry no 26%, so a components-only SOF is entered as FabMat/Consu 0 and its whole COGS is the material budget. Example, Lomarkeen SOF 13564: ₱5,650,000 − ₱1,193,892.31 GP = ₱4,456,107.69 COGS; 26% of ₱1,400,000 FabMat/Consu = ₱364,000; material budget ₱4,092,107.69. A SOF whose FabMat/Consu amount is not entered yet is not locked: it shows as "Needs budget details" and the requester only sees a notice. New MRIF requests, with JO or manual, are checked against it. Below 90% nothing changes. From 90% the requester gets a warning, and Production, the Plant Manager and Management are notified. From 100% the request is locked: the requester writes a reason and asks for approval, and the Plant Manager (login YHET) approves or rejects on the new **MRIF Material Budget** page. After approval the SOF is open again and every MRIF made under the approval is logged. The approver can lock the SOF again. "Used" is the Project Cost of the SOF (MRIF issued minus MRS returned, all JOs) plus the open balance of MRIFs still PENDING or PARTIAL plus the request being made. The page also shows every SOF with its budget, % used and status, the full log, and settings (default GP %, labor & overhead %, warning %, lock %, approvers). Management, Dev and the approver can set the FabMat/Consu and GP amounts of a SOF; each change is logged (event Budget set).
+- **CL-017 · MRIF Material Budget Lock.** Each SOF now has a material budget: **(SOF Amount − GP Amount) − 26% of the FabMat/Consu amount**. The GP amount and the FabMat/Consu amount are entered per SOF on the MRIF Material Budget page (a blank GP uses the default 20% of the SOF Amount). The 26% labor and overhead applies to FabMat/Consu only; components carry no 26%, so a components-only SOF is entered as FabMat/Consu 0 and its whole COGS is the material budget. Example, Lomarkeen SOF 13564: ₱5,650,000 − ₱1,193,892.31 GP = ₱4,456,107.69 COGS; 26% of ₱1,400,000 FabMat/Consu = ₱364,000; material budget ₱4,092,107.69. A SOF whose FabMat/Consu amount is not entered yet is not locked: it shows as "Needs budget details" and the requester only sees a notice. New MRIF requests, with JO or manual, are checked against it. Below 90% nothing changes. From 90% the requester gets a warning, and Production, the Plant Manager and Management are notified. From 100% the request is locked: the requester writes a reason and asks for approval, and the Plant Manager (login YHET) approves or rejects on the new **MRIF Material Budget** page. After approval the SOF is open again and every MRIF made under the approval is logged. The approver can lock the SOF again. "Used" is the Project Cost of the SOF (MRIF issued minus MRS returned, all JOs) plus the open balance of MRIFs still PENDING or PARTIAL plus the request being made. The page also shows every SOF with its budget, % used and status, the full log, and settings (default GP %, labor & overhead %, warning %, lock %, approvers). Management, Dev and the approver can set the FabMat/Consu and GP amounts of a SOF; each change is logged (event Budget set).
   - Why: materials must not overrun the PO unnoticed, and a stop must not become a late delivery, so Production can ask and get approval quickly.
   - Files: `mrif-budget.js`, `mrif-budget-page.js`, `mrif-budget.html`, `new-mrif.js`, `new-mrif.html`, `new-mrif-manual.js`, `new-mrif-manual.html`, `erp-guard.js`, `erp-nav.js`, `notifications.js`, `notif-alerts.js`, `sw.js`, `erp-config.js`, `docs/CHANGELOG.md`, `docs/SYSTEM_DOCUMENTATION.md`, `CHANGELOG.md`, `SYSTEM_DOCUMENTATION.md`
   - SQL: `mrif-budget.sql` (tables `erp_mrif_budget_settings`, `erp_mrif_budget_requests`, `erp_mrif_budget_log`, `erp_mrif_budget_sof`). Until it is run, no request is blocked.
   - Limits: the check runs in the browser, like the other guards. It does not apply to a manual MRIF without a SOF No., to a SOF with no SOF Amount, or if the check itself fails (the MRIF is saved and a warning is shown). Documents edited after they are saved are not re-checked.
 
 ### Fixed
-- **CL-016 · Plant Monitoring comments blocked for read-only roles.** `erp-guard.js` again allows every role to post and delete comments on a plant line (`erp_plant_comments`); this was missing from the file that was uploaded.
+- **CL-018 · Plant Monitoring comments blocked for read-only roles.** `erp-guard.js` again allows every role to post and delete comments on a plant line (`erp_plant_comments`); this was missing from the file that was uploaded.
+
+## [1.5.1] - 2026-12-17
+
+### Added
+- **CL-015 · Sign PRF on a tablet.** The requestor can now create a PRF on the computer, skip the signature, and sign later on a tablet. A new page **Sign PRF** (`prf-sign.html`, menu for Warehouse, Management and Dev) lists the PRFs still waiting for the requestor's signature, shows the items being signed, and opens a large signature pad for finger or stylus. The IVM Head cannot sign until the requestor has.
+  - PRFs without a requestor signature show **Sign needed (you)** to the requestor and **Waiting: Requestor signature** to everyone else; the PRF Monitor bar links to the tablet page; a bell alert reminds the requestor.
+  - Signing for someone else asks for confirmation first.
+  - Files: `prf-sign.html` (new), `prf-sign.js` (new), `prf-approval.js`, `replenishment.html`, `replenishment.js`, `erp-nav.js`, `notifications.js`, `notif-alerts.js`
+  - SQL: none. Nothing to run if `prf-approval.sql` (CL-014) was already run.
+
+### Fixed
+- **Create PRF window had no visible Close or Create button.** The signature box sat outside the scrolling part of the window and was drawn far too large on wide screens, pushing the footer off the screen. It now sits inside the scrolling body at a fixed, compact size (max height 200 px), so Close, Save Draft and Create PRF are always reachable.
+- **The signature was mandatory when creating a PRF.** It is now optional on the computer (a confirmation explains that the PRF will wait for the requestor's signature).
 
 ## [1.5.0] - 2026-12-16
 

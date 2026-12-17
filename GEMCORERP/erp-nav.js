@@ -212,6 +212,13 @@
           roles: ['warehouse', 'finance', 'management', 'dev']
         },
         {
+          id: 'prf-sign',
+          label: 'Sign PRF',
+          icon: 'bi-pen',
+          href: 'prf-sign.html',
+          roles: ['warehouse', 'management', 'dev']
+        },
+        {
           id: 'prf-monitor',
           label: 'PRF Monitor',
           icon: 'bi-file-earmark-text',

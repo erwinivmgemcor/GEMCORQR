@@ -57,6 +57,14 @@
   function isApproverAny() { return S.ready && (isMe(approversOf('HEAD')) || isMe(approversOf('PM'))); }
   function canSetApprovers() { return isAdmin() || role() === 'dev'; }
 
+  // The requestor = the person who prepared the PRF
+  function isRequester(p) {
+    var u = user().toLowerCase(), f = norm(full()).toLowerCase(), a = norm(p && p.prepared_by).toLowerCase(), b = norm(p && p.requestor).toLowerCase();
+    return !!((f && (a === f || b === f)) || (u && (a === u || b === u)));
+  }
+  // Created but not yet signed by the requestor (e.g. made on the computer, to be signed on the tablet)
+  function needsReqSig(p) { return !!(S.ready && p && !isLegacy(p) && !p.requester_signature && status(p) === 'PENDING_HEAD'); }
+
   // ── load settings + probe ───────────────────────────────
   async function init(force) {
     if (!force && S.loadedAt && Date.now() - S.loadedAt < 45000) return S.ready;
@@ -87,7 +95,7 @@
       '.pa-badge{display:inline-flex;align-items:center;gap:4px;font-size:.66rem;font-weight:700;padding:1px 7px;border-radius:10px;white-space:nowrap;vertical-align:middle}' +
       '.pa-badge.wait{background:#fef3c7;color:#92400e}.pa-badge.ok{background:#dcfce7;color:#166534}.pa-badge.rej{background:#fee2e2;color:#991b1b}.pa-badge.me{background:#2563eb;color:#fff;animation:paPulse 1.6s ease-in-out infinite}' +
       '@keyframes paPulse{50%{opacity:.55}}' +
-      '.pa-sigbox{position:relative;border:2px dashed #94a3b8;border-radius:12px;background:#fff;overflow:hidden}.pa-sigbox canvas{display:block;width:100%;touch-action:none;cursor:crosshair}' +
+      '.pa-sigbox{position:relative;border:2px dashed #94a3b8;border-radius:12px;background:#fff;overflow:hidden;max-width:640px;width:100%}.pa-sigbox canvas{display:block;width:100%;touch-action:none;cursor:crosshair}' +
       '.pa-sigline{position:absolute;left:6%;right:6%;bottom:26%;border-top:1px solid #cbd5e1;pointer-events:none}' +
       '.pa-sighint{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:.9rem;pointer-events:none}' +
       '.pa-steps{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 12px}@media(max-width:640px){.pa-steps{grid-template-columns:1fr}}' +
@@ -106,6 +114,11 @@
   function badge(p) {
     if (!S.ready || isLegacy(p)) return '';
     var s = status(p), mine = canApprove(p);
+    if (needsReqSig(p)) {
+      return isRequester(p)
+        ? '<span class="pa-badge me" title="Pirmahan mo ito (puwede sa tablet: Sign PRF)"><i class="bi bi-pen-fill"></i> Sign needed (you)</span>'
+        : '<span class="pa-badge wait" title="Hindi pa pumipirma ang requestor"><i class="bi bi-hourglass-split"></i> Waiting: Requestor signature</span>';
+    }
     if (s === 'APPROVED') return '<span class="pa-badge ok" title="Fully approved (Head + Plant Manager)"><i class="bi bi-patch-check-fill"></i> Approved</span>';
     if (s === 'REJECTED') return '<span class="pa-badge rej" title="' + esc((STAGES[p.rejected_stage] ? STAGES[p.rejected_stage].label + ': ' : '') + (p.approval_note || '')) + '"><i class="bi bi-x-circle-fill"></i> Rejected</span>';
     var st = curStage(p), n = approverNames(st);
@@ -125,7 +138,7 @@
     var s = status(p), rejStage = s === 'REJECTED' ? p.rejected_stage : null, cur = curStage(p), h = '';
     var reqDone = !!p.requester_signature;
     h += '<div class="pa-steps">';
-    h += step(reqDone ? 'done' : 'now', STAGES.REQ.label, STAGES.REQ.form, p.prepared_by || p.requestor || '', reqDone ? 'Signed ' + fmt(p.requester_signed_at) : 'Walang e-signature', p.requester_signature);
+    h += step(reqDone ? 'done' : 'now', STAGES.REQ.label, STAGES.REQ.form, p.prepared_by || p.requestor || '', reqDone ? 'Signed ' + fmt(p.requester_signed_at) : 'Hindi pa pumipirma — puwede sa tablet (menu: Sign PRF)', p.requester_signature);
     h += step(p.head_approved_at ? 'done' : rejStage === 'HEAD' ? 'rej' : cur === 'HEAD' ? 'now' : '', STAGES.HEAD.label, STAGES.HEAD.form,
       p.head_approved_by || approverNames('HEAD') || '', p.head_approved_at ? 'Signed ' + fmt(p.head_approved_at) : rejStage === 'HEAD' ? 'Rejected' : cur === 'HEAD' ? 'Waiting for signature' : '', p.head_signature);
     h += step(p.pm_approved_at ? 'done' : rejStage === 'PM' ? 'rej' : cur === 'PM' ? 'now' : '', STAGES.PM.label, STAGES.PM.form,
@@ -148,8 +161,8 @@
   }
 
   // ── e-signature pad ─────────────────────────────────────
-  function Pad(host) {
-    this.host = host; this.dirty = false; this.drawing = false; this.last = null; this.mid = null; this.w = 0;
+  function Pad(host, maxH) {
+    this.maxH = maxH || 220; this.host = host; this.dirty = false; this.drawing = false; this.last = null; this.mid = null; this.w = 0;
     host.innerHTML = '<div class="pa-sigbox"><canvas></canvas><div class="pa-sigline"></div><div class="pa-sighint"><i class="bi bi-pen"></i>&nbsp;Pumirma dito (mouse, daliri o stylus)</div></div>';
     this.box = host.firstChild; this.cv = this.box.querySelector('canvas'); this.hint = this.box.querySelector('.pa-sighint');
     var self = this, cv = this.cv;
@@ -177,7 +190,7 @@
     var w = this.box.clientWidth; if (!w) return false;
     if (!force && this.w === w) return true;
     if (this.dirty && this.w && !force) return true;   // keep the drawing if the box only resized
-    var dpr = Math.max(window.devicePixelRatio || 1, 2), h = Math.max(180, Math.round(w * 0.36)), cv = this.cv;
+    var dpr = Math.max(window.devicePixelRatio || 1, 2), h = Math.max(150, Math.min(this.maxH, Math.round(w * 0.3))), cv = this.cv;
     cv.style.width = w + 'px'; cv.style.height = h + 'px'; cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
     var ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.lineWidth = 3.4; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#050a2b'; ctx.fillStyle = '#050a2b';   // dark ballpen ink
@@ -216,7 +229,7 @@
   // Inline pad (used by Replenishment when the requestor creates a PRF)
   function mountPad(hostId) {
     var host = document.getElementById(hostId); if (!host) return null;
-    if (!host._pad) host._pad = new Pad(host);
+    if (!host._pad) host._pad = new Pad(host, 200);
     return host._pad;
   }
 
@@ -249,7 +262,7 @@
     document.getElementById('paGoLbl').textContent = opts.okLabel || 'Pirmahan at i-Approve';
     document.getElementById('paNote').value = ''; document.getElementById('paAgree').checked = false; document.getElementById('paSave').checked = false;
     var el = document.getElementById('paSignModal');
-    if (!M.pad) M.pad = new Pad(document.getElementById('paPadHost'));
+    if (!M.pad) M.pad = new Pad(document.getElementById('paPadHost'), 260);
     document.getElementById('paUseSaved').style.display = M.pad.hasSaved() ? '' : 'none';
     el.addEventListener('shown.bs.modal', function once() { el.removeEventListener('shown.bs.modal', once); M.pad.clear(); }, { once: true });
     bootstrap.Modal.getOrCreateInstance(el).show();
@@ -362,6 +375,7 @@
   // Fallback: requestor signs a PRF that was created without a signature
   function signReq(p) {
     if (status(p) === 'APPROVED' || p.requester_signature) return;
+    if (!isRequester(p) && !confirm('Ang requestor ng ' + p.prf_no + ' ay si "' + (p.prepared_by || p.requestor || '—') + '".\nIkaw ba mismo ang pipirma para sa kanya?')) return;
     openSign({
       title: 'Pirmahan — ' + STAGES.REQ.label + ' (' + STAGES.REQ.form + ')',
       info: '<b>' + esc(p.prf_no) + '</b> · ' + esc(p.category || '') + ' · ' + (p.total_items || 0) + ' item(s)<br><span class="text-muted">Pipirma ka bilang <b>' + esc(norm(full())) + '</b>.</span>',
@@ -397,9 +411,11 @@
       return;
     }
     var mine = (prfs || []).filter(function (p) { return !isLegacy(p) && canApprove(p); }).length;
+    var mySign = (prfs || []).filter(function (p) { return needsReqSig(p) && isRequester(p); }).length;
     var wait = (prfs || []).filter(function (p) { return !isLegacy(p) && curStage(p) && !p.cancelled_at; }).length;
     host.innerHTML = '<div class="pa-bar"><span><i class="bi bi-person-check me-1"></i><b>PRF approval</b> · Requestor → Head: <b>' + esc(approverNames('HEAD') || '(not set)') + '</b> → Plant Manager: <b>' + esc(approverNames('PM') || '(not set)') + '</b></span>' +
       '<span class="text-muted">' + wait + ' waiting</span>' +
+      (mySign ? '<a class="btn btn-sm btn-warning" href="prf-sign.html"><i class="bi bi-tablet me-1"></i>' + mySign + ' PRF to sign (tablet)</a>' : '') +
       (mine ? '<button class="btn btn-sm btn-primary" onclick="PrfApproval.showMine()"><i class="bi bi-pen me-1"></i>' + mine + ' for my signature</button>' : '') +
       (canSetApprovers() ? '<a href="#" onclick="PrfApproval.openSettings();return false">Set approvers</a>' : '') + '</div>';
   }
@@ -450,7 +466,7 @@
 
   window.PrfApproval = {
     init: init, track: track, status: status, isLegacy: isLegacy, isApproved: isApproved, curStage: curStage,
-    canApprove: canApprove, isApproverAny: isApproverAny, canSetApprovers: canSetApprovers,
+    canApprove: canApprove, isApproverAny: isApproverAny, isRequester: isRequester, needsReqSig: needsReqSig, canSetApprovers: canSetApprovers,
     badge: badge, detailHtml: detailHtml, renderBar: renderBar, showMine: showMine, openSettings: openSettings,
     mountPad: mountPad, signCreated: signCreated, rememberSig: rememberSig, afterEdit: afterEdit, editWarning: editWarning, gate: gate, act: act,
     printInfo: printInfo, isReady: function () { return S.ready; },
