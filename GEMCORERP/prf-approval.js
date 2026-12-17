@@ -42,6 +42,8 @@
   // ── status model ────────────────────────────────────────
   // No approval_status on the row (SQL not run yet) = treated as approved, so nothing changes until the SQL is installed.
   function status(p) { return (p && p.approval_status) ? String(p.approval_status).toUpperCase() : 'APPROVED'; }
+  // Canceled PRFs need no signature and show no approval badge
+  function isCancelled(p) { return !!(p && (p.cancelled_at || String(p._status || '').toUpperCase() === 'CANCELED')); }
   function isLegacy(p) { return !!(p && p.approval_legacy); }
   function isApproved(p) { return status(p) === 'APPROVED'; }
   function curStage(p) { var s = status(p); return s === 'PENDING_HEAD' ? 'HEAD' : s === 'PENDING_PM' ? 'PM' : null; }
@@ -50,7 +52,7 @@
   function approverNames(stage) { var l = approversOf(stage); return l.map(nameOf).join(' / '); }
   // Until an approver is set for a stage, only an admin may approve it (so a PRF is never stuck)
   function canApprove(p) {
-    var st = curStage(p); if (!S.ready || !st) return false;
+    var st = curStage(p); if (!S.ready || !st || isCancelled(p)) return false;
     if (!p.requester_signature) return false;   // the requestor must sign first (the database enforces this too)
     var l = approversOf(st); return l.length ? isMe(l) : isAdmin();
   }
@@ -63,7 +65,7 @@
     return !!((f && (a === f || b === f)) || (u && (a === u || b === u)));
   }
   // Created but not yet signed by the requestor (e.g. made on the computer, to be signed on the tablet)
-  function needsReqSig(p) { return !!(S.ready && p && !isLegacy(p) && !p.requester_signature && status(p) === 'PENDING_HEAD'); }
+  function needsReqSig(p) { return !!(S.ready && p && !isLegacy(p) && !isCancelled(p) && !p.requester_signature && status(p) === 'PENDING_HEAD'); }
 
   // ── load settings + probe ───────────────────────────────
   async function init(force) {
@@ -112,7 +114,7 @@
 
   // ── badges + stepper ────────────────────────────────────
   function badge(p) {
-    if (!S.ready || isLegacy(p)) return '';
+    if (!S.ready || isLegacy(p) || isCancelled(p)) return '';
     var s = status(p), mine = canApprove(p);
     if (needsReqSig(p)) {
       return isRequester(p)
@@ -134,6 +136,7 @@
 
   function detailHtml(p) {
     if (!S.ready) return '';
+    if (isCancelled(p)) return '<div class="small text-muted mb-2"><i class="bi bi-slash-circle me-1"></i>Canceled — walang kailangang approval.</div>';
     if (isLegacy(p)) return '<div class="small text-muted mb-2"><i class="bi bi-file-earmark-check me-1"></i>Pinirmahan sa papel bago ang e-approval (legacy PRF).</div>';
     var s = status(p), rejStage = s === 'REJECTED' ? p.rejected_stage : null, cur = curStage(p), h = '';
     var reqDone = !!p.requester_signature;
@@ -412,7 +415,7 @@
     }
     var mine = (prfs || []).filter(function (p) { return !isLegacy(p) && canApprove(p); }).length;
     var mySign = (prfs || []).filter(function (p) { return needsReqSig(p) && isRequester(p); }).length;
-    var wait = (prfs || []).filter(function (p) { return !isLegacy(p) && curStage(p) && !p.cancelled_at; }).length;
+    var wait = (prfs || []).filter(function (p) { return !isLegacy(p) && !isCancelled(p) && curStage(p); }).length;
     host.innerHTML = '<div class="pa-bar"><span><i class="bi bi-person-check me-1"></i><b>PRF approval</b> · Requestor → Head: <b>' + esc(approverNames('HEAD') || '(not set)') + '</b> → Plant Manager: <b>' + esc(approverNames('PM') || '(not set)') + '</b></span>' +
       '<span class="text-muted">' + wait + ' waiting</span>' +
       (mySign ? '<a class="btn btn-sm btn-warning" href="prf-sign.html"><i class="bi bi-tablet me-1"></i>' + mySign + ' PRF to sign (tablet)</a>' : '') +
@@ -466,7 +469,7 @@
 
   window.PrfApproval = {
     init: init, track: track, status: status, isLegacy: isLegacy, isApproved: isApproved, curStage: curStage,
-    canApprove: canApprove, isApproverAny: isApproverAny, isRequester: isRequester, needsReqSig: needsReqSig, canSetApprovers: canSetApprovers,
+    isCancelled: isCancelled, canApprove: canApprove, isApproverAny: isApproverAny, isRequester: isRequester, needsReqSig: needsReqSig, canSetApprovers: canSetApprovers,
     badge: badge, detailHtml: detailHtml, renderBar: renderBar, showMine: showMine, openSettings: openSettings,
     mountPad: mountPad, signCreated: signCreated, rememberSig: rememberSig, afterEdit: afterEdit, editWarning: editWarning, gate: gate, act: act,
     printInfo: printInfo, isReady: function () { return S.ready; },

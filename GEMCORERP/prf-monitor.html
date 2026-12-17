@@ -335,7 +335,8 @@
         <option value="">All Categories</option>
       </select>
       <select id="prfStatusFilter" class="erp-select" onchange="prfMonitorApplyFilter()">
-        <option value="">All Status</option>
+        <option value="">All Status (hides Canceled)</option>
+        <option value="ALL">All incl. Canceled</option>
         <option value="UNSERVED">Unserved</option>
         <option value="STAGGERED">Staggered</option>
         <option value="SERVED">Served</option>
@@ -366,6 +367,8 @@
       </button>
     </div>
   </div>
+
+  <div id="prfCanceledNote" class="small text-muted mb-2 px-1"></div>
 
   <!-- TAB NAVIGATION -->
   <div class="prf-tabs">

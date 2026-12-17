@@ -462,16 +462,16 @@ function prfMonitorRenderPrfTab() {
     ? _getLatestVersionsOnly(_prfMonitor.allPrfs)
     : _prfMonitor.allPrfs;
 
-  _prfMonitor.filteredPrfs = basePrfs.filter(function(p) {
+  var _prePrfs = basePrfs.filter(function(p) {
     if (statusFilter === 'EPRF') { if (!p.is_emergency) return false; }
-    else if (statusFilter && String(p._status || '').toUpperCase() !== statusFilter) return false;
+    else if (statusFilter && statusFilter !== 'ALL' && String(p._status || '').toUpperCase() !== statusFilter) return false;
 
     // Paperless approval filter (legacy PRFs count as approved)
     var apFilterEl = document.getElementById('prfApprovalFilter'), apf = apFilterEl ? apFilterEl.value : '';
     if (apf && window.PrfApproval) {
       var aps = PrfApproval.status(p);
       if (apf === 'MINE') { if (!PrfApproval.canApprove(p)) return false; }
-      else if (apf === 'PENDING') { if (aps !== 'PENDING_HEAD' && aps !== 'PENDING_PM') return false; }
+      else if (apf === 'PENDING') { if ((aps !== 'PENDING_HEAD' && aps !== 'PENDING_PM') || PrfApproval.isCancelled(p)) return false; }
       else if (aps !== apf) return false;
     }
 
@@ -483,6 +483,11 @@ function prfMonitorRenderPrfTab() {
     }
     return true;
   });
+  // Canceled PRFs are hidden by default (to avoid confusion). Pick Status = Canceled or "All incl. Canceled" to see them.
+  var _hideCanceled = (statusFilter !== 'CANCELED' && statusFilter !== 'ALL');
+  _prfMonitor.filteredPrfs = _hideCanceled ? _prePrfs.filter(function(p) { return String(p._status || '').toUpperCase() !== 'CANCELED'; }) : _prePrfs;
+  _prfMonitor._hidPrf = _prePrfs.length - _prfMonitor.filteredPrfs.length;
+  _pmCanceledNote();
 
   // E-PRF na hindi pa tapos (Unserved / Staggered) — laging nasa itaas; ang natitira ay nasa dating ayos
   (function() {
@@ -617,9 +622,9 @@ function prfMonitorRenderItemTab() {
   });
 
   // ✅ Apply standard filters + Duplicate filter
-  _prfMonitor.filteredItems = baseItems.filter(function(it) {
+  var _preItems = baseItems.filter(function(it) {
     if (statusFilter === 'EPRF') { if (!it._eprf) return false; }
-    else if (statusFilter && String(it.status || 'UNSERVED').toUpperCase() !== statusFilter) return false;
+    else if (statusFilter && statusFilter !== 'ALL' && String(it.status || 'UNSERVED').toUpperCase() !== statusFilter) return false;
 
     // Duplicate logic: Ipakita lang kung >1 ang bilang
     if (dupFilter === 'duplicates') {
@@ -646,6 +651,10 @@ function prfMonitorRenderItemTab() {
     }
     return true;
   });
+  var _hideCanceledItems = (statusFilter !== 'CANCELED' && statusFilter !== 'ALL');
+  _prfMonitor.filteredItems = _hideCanceledItems ? _preItems.filter(function(it) { return String(it.status || 'UNSERVED').toUpperCase() !== 'CANCELED'; }) : _preItems;
+  _prfMonitor._hidItem = _preItems.length - _prfMonitor.filteredItems.length;
+  _pmCanceledNote();
 
   // ✅ SORTING Logic (Newest or Oldest based on PRF Date)
   _prfMonitor.filteredItems.sort(function(a, b) {
@@ -1400,6 +1409,19 @@ function prfMonitorOnSearch() {
     prfMonitorRenderItemTab();
   }, 300);
 }
+
+// Note under the filters: how many canceled PRFs / items are hidden (canceled are hidden by default)
+function _pmCanceledNote() {
+  var el = document.getElementById('prfCanceledNote'); if (!el) return;
+  var st = (document.getElementById('prfStatusFilter') || {}).value || '';
+  var hp = _prfMonitor._hidPrf || 0, hi = _prfMonitor._hidItem || 0;
+  if (st === 'CANCELED') { el.innerHTML = ''; return; }
+  if (st === 'ALL') { el.innerHTML = '<i class="bi bi-eye me-1"></i>Kasama ang canceled. <a href="#" onclick="prfHideCanceled();return false">Itago ulit</a>'; return; }
+  if (!hp && !hi) { el.innerHTML = ''; return; }
+  el.innerHTML = '<i class="bi bi-eye-slash me-1"></i>Naka-hide ang canceled: <b>' + hp + '</b> PRF · <b>' + hi + '</b> item(s). <a href="#" onclick="prfShowCanceled();return false">Ipakita</a>';
+}
+function prfShowCanceled() { var f = document.getElementById('prfStatusFilter'); if (f) f.value = 'ALL'; prfMonitorApplyFilter(); }
+function prfHideCanceled() { var f = document.getElementById('prfStatusFilter'); if (f) f.value = ''; prfMonitorApplyFilter(); }
 
 function prfMonitorApplyFilter() {
   _prfMonitor.currentPrfPage = 1;
