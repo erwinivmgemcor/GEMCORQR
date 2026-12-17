@@ -85,8 +85,7 @@ async function mrrMonLoad() {
     var elapsed = Date.now() - t0;
     console.log('[MRR Monitoring] Loaded ' + _mrrMon.allItems.length + ' items in ' + elapsed + 'ms');
 
-    mrrMonComputeKPIs();
-    mrrMonApplyFilters();
+    mrrMonApplyFilters();     // kasama na rito ang KPI cards
 
   } catch(err) {
     console.error('[mrrMonLoad]', err);
@@ -282,8 +281,18 @@ function mrrMonNormalizeStatuses(rows) {
   });
 }
 
+// KPI cards + chip counts — sumusunod sa search / dropdown / date filters.
+// Hindi kasama ang status chip sa scope, para hindi maging 0 ang ibang cards kapag pinindot ang isa.
+function mrrMonHasActiveFilters() {
+  var v = function(id) { var e = document.getElementById(id); return e ? e.value : ''; };
+  return !!(v('mrrMonSearchInput').trim() || v('mrrMonDocStatusFilter') || v('mrrMonVendorFilter') ||
+            v('mrrMonCreatorFilter') || v('mrrMonDateFrom') || v('mrrMonDateTo'));
+}
+
 function mrrMonComputeKPIs() {
-  var items = _mrrMon.allItems;
+  var all = _mrrMon.allItems;
+  var scoped = mrrMonHasActiveFilters();
+  var items = scoped ? all.filter(function(it) { return mrrMonMatches(it, true); }) : all;
   var totalDocs = {};
   var pending = 0, partial = 0, complete = 0;
 
@@ -304,112 +313,79 @@ function mrrMonComputeKPIs() {
   });
 
   var totalDocsCount = Object.keys(totalDocs).length;
+  var setTxt = function(id, val) { var el = document.getElementById(id); if (el) el.textContent = val; };
 
-  // Update KPIs
-  var el;
-  el = document.getElementById('mrrMonKpiTotal');
-  if (el) el.textContent = erpNum(totalDocsCount);
-  
-  el = document.getElementById('mrrMonKpiPending');
-  if (el) el.textContent = erpNum(pending);
-  
-  el = document.getElementById('mrrMonKpiPartial');
-  if (el) el.textContent = erpNum(partial);
-  
-  el = document.getElementById('mrrMonKpiComplete');
-  if (el) el.textContent = erpNum(complete);
-  
-  el = document.getElementById('mrrMonKpiItems');
-  if (el) el.textContent = erpNum(items.length - cancelledRows);
+  setTxt('mrrMonKpiTotal', erpNum(totalDocsCount));
+  setTxt('mrrMonKpiPending', erpNum(pending));
+  setTxt('mrrMonKpiPartial', erpNum(partial));
+  setTxt('mrrMonKpiComplete', erpNum(complete));
+  setTxt('mrrMonKpiItems', erpNum(items.length - cancelledRows));
 
   var nCancelled = Object.keys(cancelledDocs).length;
-  el = document.getElementById('mrrMonKpiTotalSub');
-  if (el) el.textContent = nCancelled ? 'excl. ' + nCancelled + ' cancelled' : 'All receipts';
+  setTxt('mrrMonKpiTotalSub', scoped
+    ? 'sa filter' + (nCancelled ? ' • excl. ' + nCancelled + ' cancelled' : '')
+    : (nCancelled ? 'excl. ' + nCancelled + ' cancelled' : 'All receipts'));
+  setTxt('mrrMonKpiItemsSub', scoped ? 'of ' + erpNum(all.length - mrrMonCountCancelled(all)) + ' total' : 'All items');
 
-  // Update chip counts
-  el = document.getElementById('mrrChipCountAll');
-  if (el) el.textContent = items.length;
-  
-  el = document.getElementById('mrrChipCountPending');
-  if (el) el.textContent = pending;
-  
-  el = document.getElementById('mrrChipCountPartial');
-  if (el) el.textContent = partial;
-  
-  el = document.getElementById('mrrChipCountComplete');
-  if (el) el.textContent = complete;
+  // Chip counts
+  setTxt('mrrChipCountAll', items.length);
+  setTxt('mrrChipCountPending', pending);
+  setTxt('mrrChipCountPartial', partial);
+  setTxt('mrrChipCountComplete', complete);
+  setTxt('mrrChipCountCancelled', cancelledRows);
+}
 
-  el = document.getElementById('mrrChipCountCancelled');
-  if (el) el.textContent = cancelledRows;
+function mrrMonCountCancelled(rows) {
+  var n = 0;
+  rows.forEach(function(it) { if (String(it.item_status || '').toUpperCase() === 'CANCELLED') n++; });
+  return n;
 }
 
 // ═══════════════════════════════════════════════════════════
 // FILTERS
 // ═══════════════════════════════════════════════════════════
+// Isang predicate para sa table AT sa KPI cards. skipStatus=true → hindi isasama ang status chip.
+function mrrMonMatches(it, skipStatus) {
+  var v = function(id) { var el = document.getElementById(id); return el ? el.value : ''; };
+  var search = v('mrrMonSearchInput').toLowerCase().trim();
+  var docStatus = v('mrrMonDocStatusFilter');
+  var vendor = v('mrrMonVendorFilter');
+  var creator = v('mrrMonCreatorFilter');
+  var dateFrom = v('mrrMonDateFrom');
+  var dateTo = v('mrrMonDateTo');
+
+  if (!skipStatus && _mrrMon.activeStatusFilter) {
+    if (String(it.item_status || '').toUpperCase() !== _mrrMon.activeStatusFilter) return false;
+  }
+  if (docStatus && String(it.doc_status || '').toUpperCase() !== docStatus) return false;
+  if (vendor && String(it.vendor || '') !== vendor) return false;
+  if (creator && String(it.prepared_by || '') !== creator) return false;
+
+  if (dateFrom || dateTo) {
+    var mrrDate = it.mrr_date ? new Date(it.mrr_date) : null;
+    if (mrrDate) {
+      if (dateFrom && mrrDate < new Date(dateFrom + 'T00:00:00')) return false;
+      if (dateTo && mrrDate > new Date(dateTo + 'T23:59:59')) return false;
+    }
+  }
+
+  // Multi-word search (gaya ng MRIF): lahat ng salita ay dapat nasa MRR no., PO, vendor, ref no.,
+  // item code, description, creator, DR o remarks — hal. "shrinkable sleeves blue"
+  if (search) {
+    var hay = [it.mrr_no, it.item_code, it.description, it.po_no, it.vendor, it.prepared_by,
+               it.dr_no, mrrMonRefNo(it), it.remarks].join(' ').toLowerCase();
+    var tokens = search.split(/\s+/).filter(Boolean);
+    for (var t = 0; t < tokens.length; t++) {
+      if (hay.indexOf(tokens[t]) === -1) return false;
+    }
+  }
+  return true;
+}
+
 function mrrMonApplyFilters() {
-  var search = (document.getElementById('mrrMonSearchInput') ? document.getElementById('mrrMonSearchInput').value : '').toLowerCase().trim();
-  var docStatus = (document.getElementById('mrrMonDocStatusFilter') ? document.getElementById('mrrMonDocStatusFilter').value : '');
-  var vendor = (document.getElementById('mrrMonVendorFilter') ? document.getElementById('mrrMonVendorFilter').value : '');
-  var creator = (document.getElementById('mrrMonCreatorFilter') ? document.getElementById('mrrMonCreatorFilter').value : '');
-  var dateFrom = (document.getElementById('mrrMonDateFrom') ? document.getElementById('mrrMonDateFrom').value : '');
-  var dateTo = (document.getElementById('mrrMonDateTo') ? document.getElementById('mrrMonDateTo').value : '');
-
-  _mrrMon.filteredItems = _mrrMon.allItems.filter(function(it) {
-    // Status filter (from chips)
-    if (_mrrMon.activeStatusFilter) {
-      var status = String(it.item_status || '').toUpperCase();
-      if (status !== _mrrMon.activeStatusFilter) return false;
-    }
-
-    // Doc status filter
-    if (docStatus && String(it.doc_status || '').toUpperCase() !== docStatus) return false;
-
-    // Vendor filter
-    if (vendor && String(it.vendor || '') !== vendor) return false;
-
-    // Creator filter
-    if (creator && String(it.prepared_by || '') !== creator) return false;
-
-    // Date range filter
-    if (dateFrom || dateTo) {
-      var mrrDate = it.mrr_date ? new Date(it.mrr_date) : null;
-      if (mrrDate) {
-        if (dateFrom) {
-          var fromD = new Date(dateFrom + 'T00:00:00');
-          if (mrrDate < fromD) return false;
-        }
-        if (dateTo) {
-          var toD = new Date(dateTo + 'T23:59:59');
-          if (mrrDate > toD) return false;
-        }
-      }
-    }
-
-    // Search filter
-    if (search) {
-      var mrrNo = String(it.mrr_no || '').toLowerCase();
-      var itemCode = String(it.item_code || '').toLowerCase();
-      var desc = String(it.description || '').toLowerCase();
-      var poNo = String(it.po_no || '').toLowerCase();
-      var vend = String(it.vendor || '').toLowerCase();
-      var prepBy = String(it.prepared_by || '').toLowerCase();
-      var drNo = String(it.dr_no || '').toLowerCase();
-      var refNo = String(mrrMonRefNo(it) || '').toLowerCase();
-      
-      if (mrrNo.indexOf(search) === -1 &&
-          itemCode.indexOf(search) === -1 &&
-          desc.indexOf(search) === -1 &&
-          poNo.indexOf(search) === -1 &&
-          vend.indexOf(search) === -1 &&
-          prepBy.indexOf(search) === -1 &&
-          drNo.indexOf(search) === -1 &&
-          refNo.indexOf(search) === -1) return false;
-    }
-
-    return true;
-  });
-
+  _mrrMon.filteredItems = _mrrMon.allItems.filter(function(it) { return mrrMonMatches(it, false); });
   _mrrMon.currentPage = 1;
+  mrrMonComputeKPIs();     // sumusunod ang KPI cards at chip counts sa filter
   mrrMonRender();
 }
 
@@ -501,6 +477,78 @@ async function mrrMonPopulateFilters() {
 }
 
 // ═══════════════════════════════════════════════════════════
+// TOTAL RECEIVED / PENDING BALANCE (filtered rows only, per unit, cancelled excluded)
+// Gaya ng TOTAL ISSUED / UNSERVED sa MRIF Monitoring — lumalabas lang kapag may search / filter
+// ═══════════════════════════════════════════════════════════
+function mrrMonTotals() {
+  var recv = {}, bal = {}, order = [], balOrder = [], seenGrp = {};
+  var rows = 0, docs = {};
+  var unitOf = function(it) { return String(it.unit || '').trim() || '(no unit)'; };
+
+  _mrrMon.filteredItems.forEach(function(it) {
+    var st = String(it.item_status || '').toUpperCase();
+    if (st === 'CANCELLED') return;
+    rows++;
+    if (it.mrr_no) docs[it.mrr_no] = true;
+    var u = unitOf(it);
+
+    var q = Number(it.received_qty || 0);
+    if (q > 0) { if (!(u in recv)) { recv[u] = 0; order.push(u); } recv[u] += q; }
+
+    // Balance: isang beses lang bawat PO + item (staggered delivery — iwas doble-bilang)
+    if (st === 'PARTIAL' || st === 'PENDING') {
+      var b;
+      if (it._grpKey) {
+        if (seenGrp[it._grpKey]) return;
+        seenGrp[it._grpKey] = true;
+        b = Number(it._cumQty || 0) - Number(it._cumRecv || 0);
+      } else {
+        b = Number(it.requested_qty || 0) - Number(it.received_qty || 0);
+      }
+      if (b > 0) { if (!(u in bal)) { bal[u] = 0; balOrder.push(u); } bal[u] += b; }
+    }
+  });
+  var r3 = function(n) { return Math.round(n * 1000) / 1000; };
+  return {
+    rows: rows, docs: Object.keys(docs).length,
+    received: order.map(function(u) { return { unit: u, qty: r3(recv[u]) }; }),
+    balance: balOrder.map(function(u) { return { unit: u, qty: r3(bal[u]) }; })
+  };
+}
+
+function mrrMonRenderTotals() {
+  var box = document.getElementById('mrrMonTotals');
+  var txt = document.getElementById('mrrMonTotalsText');
+  var balBox = document.getElementById('mrrMonBalance');
+  var balTxt = document.getElementById('mrrMonBalanceText');
+  if (!box || !txt) return;
+
+  var t = mrrMonTotals();
+  var filtered = mrrMonHasActiveFilters() || !!_mrrMon.activeStatusFilter;
+
+  // Lumalabas lang kapag may search / filter at may laman ang resulta
+  if (!filtered || !t.rows) {
+    box.style.display = 'none';
+    if (balBox) balBox.style.display = 'none';
+    return;
+  }
+
+  var fmt = function(a) { return a.map(function(x) { return erpNum(x.qty) + ' ' + x.unit; }).join('  |  '); };
+  txt.textContent = erpNum(t.rows) + ' item' + (t.rows === 1 ? '' : 's') + ' • ' + erpNum(t.docs) + ' MRR' +
+    (t.received.length ? ' • ' + fmt(t.received) : ' • wala pang natanggap');
+  box.style.display = '';
+
+  if (balBox && balTxt) {
+    if (t.balance.length) {
+      balTxt.textContent = fmt(t.balance);
+      balBox.style.display = '';
+    } else {
+      balBox.style.display = 'none';
+    }
+  }
+}
+
+// ═══════════════════════════════════════════════════════════
 // RENDER
 // ═══════════════════════════════════════════════════════════
 function mrrMonRender() {
@@ -511,6 +559,7 @@ function mrrMonRender() {
   var start = (_mrrMon.currentPage - 1) * _mrrMon.pageSize;
   var end = Math.min(start + _mrrMon.pageSize, total);
   var pageItems = _mrrMon.filteredItems.slice(start, end);
+  mrrMonRenderTotals();
 
   // Update pagination
   var el;
