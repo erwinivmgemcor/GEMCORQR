@@ -38,7 +38,9 @@ async function mbpLoad() {
       ['mbpPaneApprovals', 'mbpPaneBudgets', 'mbpPaneLog'].forEach(function (id) { document.getElementById(id).innerHTML = ''; });
       mbpRenderSettings(); mbpTab(_mbp.tab === 'settings' ? 'settings' : 'approvals'); return;
     }
-    document.getElementById('mbpBanner').innerHTML = '';
+    document.getElementById('mbpBanner').innerHTML = cfg.enabled ? '' :
+      '<div class="alert alert-secondary d-flex flex-wrap align-items-center gap-2"><i class="bi bi-toggle-off fs-4"></i><div class="flex-grow-1"><b>The budget lock is OFF.</b> MRIF requests are not checked, warned or blocked. You can still enter the FabMat/Consu and GP amounts of each SOF so everything is ready.</div>' +
+      (MB.canEditSettings() ? '<button class="btn btn-success btn-sm" onclick="mbpSwitch(true)"><i class="bi bi-toggle-on me-1"></i>Turn ON</button>' : '') + '</div>';
     ['mbpPaneApprovals', 'mbpPaneBudgets', 'mbpPaneLog'].forEach(function (id) { var e = document.getElementById(id); if (!e.innerHTML) e.innerHTML = '<div class="erp-empty"><div class="erp-spinner"></div><div class="mt-2">Loading…</div></div>'; });
     var res = await Promise.all([MB.overview(), MB.loadRequests(null, null), erpFetch('erp_mrif_budget_log', 'select=*&order=created_at.desc&limit=300')]);
     _mbp.ov = res[0]; _mbp.reqs = res[1] || []; _mbp.log = res[2] || [];
@@ -179,7 +181,7 @@ async function mbpEditSave(sof) {
 }
 
 // ───────────── Log ─────────────
-var MBP_EV = { BUDGET_SET: ['mbp-APPROVED', 'Budget set'], WARNING: ['mbp-WARN', 'Warning'], LOCKED: ['mbp-LOCK', 'Locked'], REQUESTED: ['mbp-NOBUDGET', 'Approval requested'], APPROVED: ['mbp-APPROVED', 'Approved'], REJECTED: ['mbp-LOCK', 'Rejected'], REVOKED: ['mbp-NOBUDGET', 'Re-locked'], SUBMITTED_OVER_BUDGET: ['mbp-APPROVED', 'MRIF under approval'] };
+var MBP_EV = { SWITCH: ['mbp-NOBUDGET', 'Lock on/off'], BUDGET_SET: ['mbp-APPROVED', 'Budget set'], WARNING: ['mbp-WARN', 'Warning'], LOCKED: ['mbp-LOCK', 'Locked'], REQUESTED: ['mbp-NOBUDGET', 'Approval requested'], APPROVED: ['mbp-APPROVED', 'Approved'], REJECTED: ['mbp-LOCK', 'Rejected'], REVOKED: ['mbp-NOBUDGET', 'Re-locked'], SUBMITTED_OVER_BUDGET: ['mbp-APPROVED', 'MRIF under approval'] };
 function mbpRenderLog() {
   var rows = _mbp.log;
   document.getElementById('mbpPaneLog').innerHTML = '<div class="erp-table-wrap"><table class="erp-table"><thead><tr><th>When</th><th>Event</th><th>SOF</th><th>JO</th><th>MRIF</th><th>By</th><th class="text-end">%</th><th>Note</th></tr></thead><tbody>' +
@@ -190,11 +192,19 @@ function mbpRenderLog() {
 }
 
 // ───────────── Settings ─────────────
+async function mbpSwitch(on) {
+  if (!confirm(on ? 'Turn the budget lock ON? From now on new MRIF requests are checked: warning at the warning %, locked at the lock %, until the Plant Manager approves.' : 'Turn the budget lock OFF? MRIF requests will not be checked or blocked anymore. Nothing is deleted.')) return;
+  try { await MB.setEnabled(on); erpShowToast('Budget lock turned ' + (on ? 'ON' : 'OFF') + '.', 'success'); await mbpLoad(); }
+  catch (e) { erpShowToast(String(e && e.message || e), 'danger'); }
+}
 function mbpRenderSettings() {
   var c = _mbp.cfg, can = MB.canEditSettings();
   var exFab = 1400000, exAmt = 5650000, exGp = 1193892.31, exCogs = exAmt - exGp, exOh = exFab * c.oh / 100, ex = exCogs - exOh;
   document.getElementById('mbpPaneSettings').innerHTML =
     '<div class="erp-card" style="padding:18px 20px;max-width:760px">' +
+    '<div class="d-flex flex-wrap align-items-center gap-3 mb-3 p-3" style="border-radius:12px;border:1px solid ' + (c.enabled ? '#16a34a55' : '#94a3b855') + ';background:' + (c.enabled ? '#16a34a10' : '#f1f5f9') + '"><i class="bi ' + (c.enabled ? 'bi-toggle-on text-success' : 'bi-toggle-off text-secondary') + '" style="font-size:2rem"></i>' +
+    '<div class="flex-grow-1"><div class="fw-bold">Budget lock: ' + (c.enabled ? '<span class="text-success">ON</span>' : '<span class="text-secondary">OFF</span>') + '</div><div class="small text-muted">' + (c.enabled ? 'New MRIF requests are checked. Warning and lock apply.' : 'MRIF requests are not checked or blocked. Production can request freely.') + '</div></div>' +
+    (can ? '<button class="btn ' + (c.enabled ? 'btn-outline-secondary' : 'btn-success') + '" onclick="mbpSwitch(' + (!c.enabled) + ')">Turn ' + (c.enabled ? 'OFF' : 'ON') + '</button>' : '') + '</div>' +
     '<div class="mbp-formula mb-3">Example: SOF <b>' + MB.peso(exAmt) + '</b> &minus; GP ' + MB.peso(exGp) + ' = COGS <b>' + MB.peso(exCogs) + '</b> &minus; ' + c.oh + '% of FabMat/Consu ' + MB.peso(exFab) + ' (' + MB.peso(exOh) + ') = <b>' + MB.peso(ex) + '</b> material budget. Warning at <b>' + MB.peso(ex * c.warn / 100) + '</b>, locked at <b>' + MB.peso(ex * c.lock / 100) + '</b>. Components-only SOFs: FabMat/Consu = 0, so the whole COGS is the material budget.</div>' +
     '<div class="row g-3">' +
     '<div class="col-6 col-md-3"><label class="form-label small fw-semibold">Default GP % (if no GP amount)</label><input type="number" id="mbsGp" class="form-control" min="0" max="95" step="0.5" value="' + c.gp + '"' + (can ? '' : ' disabled') + '></div>' +

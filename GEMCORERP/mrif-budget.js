@@ -45,7 +45,7 @@
   // ───────────── settings ─────────────
   async function config(force) {
     if (!force && _cfg && Date.now() - _cfgAt < 60000) return _cfg;
-    var c = { gp: DEF.gp, oh: DEF.oh, warn: DEF.warn, lock: DEF.lock, approvers: DEF.approvers.slice(), mgmtApprove: DEF.mgmtApprove, ready: true };
+    var c = { gp: DEF.gp, oh: DEF.oh, warn: DEF.warn, lock: DEF.lock, approvers: DEF.approvers.slice(), mgmtApprove: DEF.mgmtApprove, ready: true, enabled: false };
     try {
       var rows = await erpFetch('erp_mrif_budget_settings', 'select=key,value&limit=50') || [], m = {};
       rows.forEach(function (r) { m[r.key] = r.value; });
@@ -55,6 +55,7 @@
       if (c.warn >= c.lock) c.warn = Math.max(1, c.lock - 10);
       if (m.approvers != null) c.approvers = String(m.approvers).split(/[,;\n]+/).map(function (x) { return x.replace(/\s+/g, ' ').trim(); }).filter(Boolean);
       c.mgmtApprove = /^(yes|true|1|oo)$/i.test(String(m.management_can_approve || ''));
+      c.enabled = /^(yes|true|1|on)$/i.test(String(m.enabled || ''));   // master switch: OFF until Management turns it on
     } catch (e) {
       c.ready = false; c.error = String(e && e.message || e);
       console.warn('[MRIF budget] settings table not available — run mrif-budget.sql. The budget lock is OFF until then.', c.error);
@@ -159,7 +160,7 @@
   // items: [{code, qty}]  → { state, sof, budget, amount, used, open, req, projected, pct, pctNow, approval, pending, noCost[] }
   async function check(sofNo, items) {
     var cfg = await config(), sof = key(sofNo), out = { sof: sof, cfg: cfg, items: items || [] };
-    if (!cfg.ready) { out.state = 'OFF'; return out; }
+    if (!cfg.ready || !cfg.enabled) { out.state = 'OFF'; return out; }   // lock switched off: nothing is checked, warned or blocked
     if (!sof) { out.state = 'NOSOF'; return out; }
     var res = await Promise.all([loadAmounts([sof]), loadUsed([sof]), loadOpen([sof]), loadRequests([sof], 'PENDING,APPROVED'), loadDetails([sof])]);
     var amount = res[0].map[sof] || 0;
@@ -357,6 +358,13 @@
     _cfg = null;
   }
 
-  window.MB = { config: config, isApprover: isApprover, canEditSettings: canEditSettings, check: check, gate: gate, noteSubmitted: noteSubmitted, showCard: showCard,
+  // Master switch (Management / Dev only). OFF = MRIF requests are never checked, warned or blocked.
+  async function setEnabled(on) {
+    if (!canEditSettings()) throw new Error('Only Management or Dev can switch the budget lock.');
+    await saveSettings({ enabled: on ? 'yes' : 'no' });
+    await log('SWITCH', { note: 'Budget lock turned ' + (on ? 'ON' : 'OFF') });
+  }
+
+  window.MB = { setEnabled: setEnabled, config: config, isApprover: isApprover, canEditSettings: canEditSettings, check: check, gate: gate, noteSubmitted: noteSubmitted, showCard: showCard,
     cardHtml: cardHtml, overview: overview, budgetOf: budgetOf, saveDetails: saveDetails, canEditDetails: canEditDetails, modal: modal, decide: decide, saveSettings: saveSettings, loadRequests: loadRequests, log: log, peso: peso, esc: esc, me: me, who: who };
 })();

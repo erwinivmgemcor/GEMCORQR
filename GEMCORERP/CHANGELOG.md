@@ -10,6 +10,7 @@ Every change or addition to the system is recorded here, newest first. Each entr
   - Files: `mrif-budget.js`, `mrif-budget-page.js`, `mrif-budget.html`, `new-mrif.js`, `new-mrif.html`, `new-mrif-manual.js`, `new-mrif-manual.html`, `erp-guard.js`, `erp-nav.js`, `notifications.js`, `notif-alerts.js`, `sw.js`, `erp-config.js`, `docs/CHANGELOG.md`, `docs/SYSTEM_DOCUMENTATION.md`, `CHANGELOG.md`, `SYSTEM_DOCUMENTATION.md`
   - SQL: `mrif-budget.sql` (tables `erp_mrif_budget_settings`, `erp_mrif_budget_requests`, `erp_mrif_budget_log`, `erp_mrif_budget_sof`). Until it is run, no request is blocked.
   - Limits: the check runs in the browser, like the other guards. It does not apply to a manual MRIF without a SOF No., to a SOF with no SOF Amount, or if the check itself fails (the MRIF is saved and a warning is shown). Documents edited after they are saved are not re-checked.
+  - **Master switch:** the lock is **OFF by default**. Management or Dev turn it ON or OFF in Settings of the MRIF Material Budget page (every switch is logged). While it is OFF, MRIF requests are never checked, warned or blocked, and no budget alerts are sent. The page, the per-SOF budgets and the log stay available so the numbers can be prepared. Nothing is deleted when it is switched off.
 
 ### Fixed
 - **CL-018 · Plant Monitoring comments blocked for read-only roles.** `erp-guard.js` again allows every role to post and delete comments on a plant line (`erp_plant_comments`); this was missing from the file that was uploaded.

@@ -258,8 +258,9 @@ async function fetchBudgetNotifications() {
   var role = _notifState.userRole, out = [];
   var user = String(_notifState.username || '').replace(/\s+/g, ' ').trim().toLowerCase(), full = String(_notifState.userFullname || '').replace(/\s+/g, ' ').trim().toLowerCase();
   var set = {};
-  try { (await erpFetch('erp_mrif_budget_settings', 'select=key,value&key=in.(approvers,management_can_approve)') || []).forEach(function (x) { set[x.key] = x.value || ''; }); }
+  try { (await erpFetch('erp_mrif_budget_settings', 'select=key,value&key=in.(approvers,management_can_approve,enabled)') || []).forEach(function (x) { set[x.key] = x.value || ''; }); }
   catch (e) { return out; }   // mrif-budget.sql not installed yet
+  if (!/^(yes|true|1|on)$/i.test(set.enabled || '')) return out;   // budget lock switched off: no budget alerts
   var list = String(set.approvers || '').split(/[,;\n]+/).map(function (x) { return x.replace(/\s+/g, ' ').trim().toLowerCase(); }).filter(Boolean);
   var amApprover = list.indexOf(user) !== -1 || (full && list.indexOf(full) !== -1) || (/^(yes|true|1)$/i.test(set.management_can_approve || '') && role === 'management');
   var threeAgo = new Date(Date.now() - 3 * 86400000).toISOString();
