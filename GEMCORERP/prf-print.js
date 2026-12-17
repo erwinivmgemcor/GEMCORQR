@@ -133,11 +133,11 @@ function buildPrfPrintHtml(prf, items) {
     reqSigHtml = sigImg(pa.reqSig); headSigHtml = sigImg(pa.headSig); pmSigHtml = sigImg(pa.pmSig);
     if (!pa.approved) {
       pendingNote = '<div class="prf-print-pending">' + (pa.status === 'REJECTED' ? 'REJECTED' : 'FOR APPROVAL') +
-        ' &mdash; not valid until signed by the IVM Head and the Plant Manager.</div>';
+        '<small>not valid until signed</small></div>';
     }
   }
 
-  return '<div class="prf-print-sheet">' +
+  return '<div class="prf-print-sheet">' + pendingNote +
 
     '<div class="prf-print-header">' +
       '<div class="prf-print-logo">' +
@@ -212,7 +212,7 @@ function buildPrfPrintHtml(prf, items) {
         '</div>' +
         '<div class="prf-print-sig-caption">' + plantCaption + '</div>' +
       '</div>' +
-    '</div>' + pendingNote +
+    '</div>' +
 
   '</div>';
 }
@@ -353,7 +353,7 @@ function getPrintStyles(forPrint) {
   css.push(
     S + ', .prf-print-sheet { box-sizing: border-box; }',
     '.prf-print-sheet * { box-sizing: border-box; }',
-    '.prf-print-sheet { width: 8in; height: 10.5in; margin: 0 auto; background: #fff; color: #000; font-family: Arial, Helvetica, sans-serif; font-size: 8pt; display: flex; flex-direction: column; overflow: hidden; }',
+    '.prf-print-sheet { position: relative; width: 8in; height: 10.5in; margin: 0 auto; background: #fff; color: #000; font-family: Arial, Helvetica, sans-serif; font-size: 8pt; display: flex; flex-direction: column; overflow: hidden; }',
 
     S + '.prf-print-header { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; height: 0.62in; }',
     S + '.prf-print-logo img { height: 0.56in; width: auto; }',
@@ -382,9 +382,9 @@ function getPrintStyles(forPrint) {
     S + '.prf-print-sig-name { font-weight: bold; font-size: 8pt; text-transform: uppercase; letter-spacing: 0.2px; }',
     S + '.prf-print-sig-caption { font-size: 6.5pt; margin-top: 2px; }',
     S + '.prf-print-sig-line { position: relative; }',
-    S + '.prf-print-sigs-e .prf-print-sig-label { margin-bottom: 0.3in; }',
-    S + '.prf-print-sig-img { position: absolute; left: 50%; bottom: 0.1in; transform: translateX(-50%); max-height: 0.42in; max-width: 85%; object-fit: contain; }',
-    S + '.prf-print-pending { text-align: center; font-size: 7pt; font-weight: bold; color: #b91c1c; margin-top: 4px; }'
+    S + '.prf-print-sig-img { position: absolute; left: 50%; bottom: 0.04in; transform: translateX(-50%); max-height: 0.36in; max-width: 60%; object-fit: contain; }',
+    S + '.prf-print-pending { position: absolute; top: 0.02in; right: 0.04in; text-align: right; font-size: 8pt; line-height: 1.15; font-weight: bold; color: #b91c1c; }',
+    S + '.prf-print-pending small { display: block; font-size: 5.5pt; font-weight: normal; }'
   );
   return css.join('\n');
 }
