@@ -2,6 +2,17 @@
 
 Every change or addition to the system is recorded here, newest first. Each entry lists what changed, why it matters, the files to upload, and any SQL to run in the Supabase SQL Editor. Release numbers: a new feature raises the release by 0.1, a fix by 0.01. IDs (CL-nnn) are permanent.
 
+## [1.6.0] - 2026-12-18
+
+### Added
+- **CL-020 · Select items in the SOF Tracker and create the MRIF in one step.** In the SOF Allocation Details window, every item that still has a remaining quantity now has a checkbox (plus a select-all box in the header). A bar appears with the number of items picked and **Create MRIF**. One click opens the MRIF form with the SOF, client, project and the picked items already filled in, each with quantity = remaining allocation. The requester checks the quantities, removes what is not needed, and presses Submit; nothing is created until then.
+  - Uses the **MRIF (with JO)** form when the SOF has a JO No. (the JO is looked up automatically), and the **MRIF (manual)** form when it has none.
+  - Fully served items cannot be picked. Items that already have a pending MRIF are counted in the bar as a reminder, but can still be picked.
+  - Production keeps its read-only SOF Tracker: picking items only carries them to the MRIF form, which Production was already allowed to use. No role or permission was changed. Procurement, Finance, HR and GPIIVM do not see the checkboxes.
+  - The hand-over is single-use and expires after 30 minutes, so refreshing the MRIF form does not add the items again.
+  - Files: `sof-tracker.js`, `mrif-prefill.js` (new), `new-mrif.html`, `new-mrif-manual.html`
+  - SQL: none.
+
 ## [1.5.5] - 2026-12-17
 
 ### Changed

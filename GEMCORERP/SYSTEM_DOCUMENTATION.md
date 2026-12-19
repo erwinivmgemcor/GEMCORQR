@@ -1,7 +1,7 @@
 # GEMCOR ERP — System Documentation
 
 **Productivity Cup 2026 entry** · Reference: Memorandum GPI-HRD-45-26
-**Release:** 1.5.5 · **Last updated:** 2026-12-17 · Every change is recorded in [CHANGELOG.md](CHANGELOG.md)
+**Release:** 1.6.0 · **Last updated:** 2026-12-18 · Every change is recorded in [CHANGELOG.md](CHANGELOG.md)
 **System owner and developer:** Erwin Sister, Inventory Management Team, Greenmetal Electric Manufacturing Corp. (GEMCOR)
 
 ## 1. Executive Summary
@@ -120,7 +120,7 @@ Each role lands on its own home page, and an access guard restricts pages by rol
 | All Requests | One list of every document with status. Pending requests filed in the last 48 hours are pinned to the top of "Latest first" with a green NEW tag, so Warehouse sees them at once |
 | My Requests | Requester's own dashboard |
 | Edit Requests | Permission workflow for changing submitted documents |
-| SOF Tracker and Project Costing | Track SOFs and compute cost per JO or SOF (MRIF issued minus MRS returned) |
+| SOF Tracker and Project Costing | Track SOFs and compute cost per JO or SOF (MRIF issued minus MRS returned). In the SOF allocation window, tick items and press Create MRIF to open the MRIF form already filled in |
 | Operations Floor | Live view of who is working on what, from requests, locks and print log |
 
 ### 5.2 Inventory
@@ -239,7 +239,7 @@ MRIF, MRR, MRS, PRF, CAPEX (F-PUR-003b), Accountability Form (F-IVM-006), Acknow
 
 **Materials request to issuance (MRIF)**
 
-1. Requester files an MRIF (with JO or manual) from New MRIF.
+1. Requester files an MRIF (with JO or manual) from New MRIF, or ticks the items in the SOF Tracker and presses Create MRIF, which opens the same form with the SOF, client and items already filled in (quantity = remaining allocation) for the requester to check and submit.
 2. Warehouse is alerted by sound and banner and opens the request; a lock prevents double processing.
 3. Warehouse verifies and edits quantities, then submits; stock is deducted through the ledger.
 4. Status moves to Completed or Partial; remarks stay blank unless a person types one.

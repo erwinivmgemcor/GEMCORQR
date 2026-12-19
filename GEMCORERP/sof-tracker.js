@@ -553,7 +553,7 @@ console.log('✅ sof-tracker.js v2.0 loaded');
 // v2.2 — SOF ITEMS MODAL: status filter, search, pending-MRIF filter,
 //         sort, totals footer, export CSV
 // ═══════════════════════════════════════════════════════════
-var _sofItemsView = { sofNo: '', items: [], PEND: { docs: {}, lines: {} }, status: 'ALL', q: '', pend: false, sort: 'code' };
+var _sofItemsView = { sofNo: '', items: [], PEND: { docs: {}, lines: {} }, status: 'ALL', q: '', pend: false, sort: 'code', sel: {} };
 
 (function() {
   if (document.getElementById('sofItemsCss')) return;
@@ -643,7 +643,7 @@ function sofItemsRender() {
   var tb = document.getElementById('sofItemsTbody');
   if (tb) {
     if (!rows.length) {
-      tb.innerHTML = '<tr><td colspan="14" class="text-center text-muted py-5">' +
+      tb.innerHTML = '<tr><td colspan="15" class="text-center text-muted py-5">' +
         '<i class="bi bi-funnel fs-3 d-block mb-2"></i>Walang item na tumutugma sa filter. ' +
         '<a href="#" onclick="sofItemsReset();return false;">I-reset ang filters</a></td></tr>';
     } else {
@@ -659,7 +659,11 @@ function sofItemsRender() {
             ' · kailangan <b>' + sofTrackerNum(x.need) + '</b>' + (x.status === 'PARTIAL' ? ' <span class="text-muted">(partial)</span>' : '') + '</div>';
         }).join('') : '<span class="text-muted">—</span>';
         var pct = r.alloc > 0 ? Math.min(100, Math.round(r.used / r.alloc * 100)) : 0;
-        return '<tr>' +
+        var canSel = sofCanMakeMrif();
+        var selCell = !canSel ? '' : '<td class="text-center">' + (r.rem > 0
+          ? '<input type="checkbox" class="form-check-input sof-sel" style="width:1.15em;height:1.15em" data-code="' + sofTrackerEsc(it.item_code) + '"' + (v.sel[String(it.item_code)] ? ' checked' : '') + ' onchange="sofSelToggle(this.dataset.code,this.checked)">'
+          : '') + '</td>';
+        return '<tr' + (canSel && r.rem > 0 && v.sel[String(it.item_code)] ? ' class="table-primary"' : '') + '>' + selCell +
           '<td>' + (idx + 1) + '</td>' +
           '<td><code>' + sofTrackerEsc(it.item_code) + '</code></td>' +
           '<td>' + sofTrackerEsc(it.description || '—') + '</td>' +
@@ -701,7 +705,60 @@ function sofItemsRender() {
     '</div>';
   }
   window._sofItemsVisible = rows;
+  sofSelUpdate();
 }
+
+// ═══════════════════════════════════════════════════════════
+// SELECT ITEMS → CREATE MRIF (CL-020)
+// Tick the items you need; one click opens the MRIF form with those items already filled in
+// (quantity = remaining allocation). The MRIF is created only when the requestor presses Submit.
+// ═══════════════════════════════════════════════════════════
+function sofCanMakeMrif() {
+  try { return ['procurement', 'finance', 'hr', 'gpiivm'].indexOf(String(localStorage.getItem('ivm_userRole') || '').toLowerCase()) === -1; } catch (e) { return true; }
+}
+function sofSelectable() { return (window._sofItemsVisible || []).filter(function(r) { return r.rem > 0; }); }
+window.sofSelToggle = function(code, on) {
+  var v = _sofItemsView; if (on) v.sel[String(code)] = true; else delete v.sel[String(code)];
+  sofItemsRender();
+};
+window.sofSelAll = function(on) {
+  var v = _sofItemsView;
+  sofSelectable().forEach(function(r) { if (on) v.sel[String(r.it.item_code)] = true; else delete v.sel[String(r.it.item_code)]; });
+  sofItemsRender();
+};
+window.sofSelClear = function() { _sofItemsView.sel = {}; sofItemsRender(); };
+function sofSelUpdate() {
+  var bar = document.getElementById('sofSelBar'); if (!bar) return;
+  if (!sofCanMakeMrif()) { bar.style.display = 'none'; return; }
+  var v = _sofItemsView, all = sofItemsCompute();
+  var open = {}; all.forEach(function(r) { if (r.rem > 0) open[String(r.it.item_code)] = r; });
+  Object.keys(v.sel).forEach(function(c) { if (!open[c]) delete v.sel[c]; });          // drop items that have nothing left
+  var picked = Object.keys(v.sel).map(function(c) { return open[c]; });
+  var vis = sofSelectable(), n = vis.filter(function(r) { return v.sel[String(r.it.item_code)]; }).length;
+  var head = document.getElementById('sofSelAll');
+  if (head) { head.checked = vis.length > 0 && n === vis.length; head.indeterminate = n > 0 && n < vis.length; head.disabled = !vis.length; }
+  if (!picked.length) { bar.style.display = 'none'; bar.innerHTML = ''; return; }
+  var pend = picked.filter(function(r) { return r.pl.length; }).length;
+  bar.style.display = '';
+  bar.innerHTML = '<div class="d-flex flex-wrap align-items-center gap-3">' +
+    '<span><i class="bi bi-check2-square me-1"></i><b>' + picked.length + '</b> item(s) napili</span>' +
+    (pend ? '<span class="small text-warning-emphasis"><i class="bi bi-hourglass-split me-1"></i>' + pend + ' ay may pending MRIF na</span>' : '') +
+    '<span class="ms-auto d-flex gap-2"><button type="button" class="btn btn-outline-secondary" onclick="sofSelClear()">Clear</button>' +
+    '<button type="button" class="btn btn-primary fw-bold" onclick="sofCreateMrif()"><i class="bi bi-file-earmark-plus me-1"></i>Create MRIF (' + picked.length + ')</button></span></div>';
+}
+window.sofCreateMrif = function() {
+  var v = _sofItemsView;
+  var rows = sofItemsCompute().filter(function(r) { return v.sel[String(r.it.item_code)] && r.rem > 0; });
+  if (!rows.length) { erpShowToast('Pumili muna ng item', 'warning'); return; }
+  var a = (_sofTracker.allAllocations || []).filter(function(x) { return String(x.sof_no) === String(v.sofNo); })[0] || {};
+  var payload = {
+    sofNo: v.sofNo, joNo: a.jo_no || '', clientName: a.client_name || '', project: a.project_name || '', ts: Date.now(),
+    items: rows.map(function(r) { return { code: r.it.item_code, description: r.it.description || '', unit: r.it.unit || 'PIECE', qty: Math.round(r.rem * 100) / 100, maxQty: Math.round(r.rem * 100) / 100 }; })
+  };
+  try { sessionStorage.setItem('erp_mrif_prefill', JSON.stringify(payload)); }
+  catch (e) { erpShowToast('Hindi ma-save ang pinili (browser storage). Subukan ulit.', 'danger'); return; }
+  window.location.href = payload.joNo ? 'new-mrif.html' : 'new-mrif-manual.html';   // with-JO form when the SOF has a JO, otherwise the manual form
+};
 
 window.sofItemsSetStatus = function(st) { _sofItemsView.status = st; sofItemsRender(); };
 window.sofItemsSearch    = function(val) { _sofItemsView.q = val || ''; sofItemsRender(); };
@@ -776,7 +833,7 @@ window.sofViewItems = async function(sofNo) {
   var v = _sofItemsView;
   // Kung ibang SOF na, i-reset ang filters. Kung pareho (hal. pagkatapos mag-release), panatilihin.
   if (String(v.sofNo) !== String(sofNo)) {
-    v.status = 'ALL'; v.q = ''; v.pend = false; v.sort = 'code';
+    v.status = 'ALL'; v.q = ''; v.pend = false; v.sort = 'code'; v.sel = {};
   }
   v.sofNo = sofNo;
 
@@ -821,6 +878,7 @@ window.sofViewItems = async function(sofNo) {
         '<div class="modal-body p-0" id="sofItemsModalBody">' +
           '<div class="text-center py-5"><div class="erp-spinner" style="margin:0 auto;"></div><div class="mt-2 text-muted">Loading items...</div></div>' +
         '</div>' +
+        '<div id="sofSelBar" style="display:none;position:sticky;bottom:0;z-index:3;background:#eff6ff;border-top:2px solid #2563eb;padding:10px 16px;"></div>' +
         '<div class="modal-footer justify-content-start py-2" id="sofItemsFooter" style="background:#f8fafc;"></div>' +
       '</div>' +
     '</div>' +
@@ -854,6 +912,7 @@ window.sofViewItems = async function(sofNo) {
       '<div class="table-responsive">' +
       '<table class="erp-table" style="font-size:0.85rem;">' +
         '<thead><tr>' +
+          (sofCanMakeMrif() ? '<th style="width:38px" class="text-center"><input type="checkbox" class="form-check-input" id="sofSelAll" style="width:1.15em;height:1.15em" title="Piliin lahat ng may natitira" onchange="sofSelAll(this.checked)"></th>' : '') +
           '<th>#</th><th>Item Code</th><th>Description</th>' +
           '<th class="text-center">Unit</th>' +
           '<th class="text-end">Allocated Qty</th><th class="text-end">Used Qty</th><th class="text-end">Remaining Qty</th>' +
