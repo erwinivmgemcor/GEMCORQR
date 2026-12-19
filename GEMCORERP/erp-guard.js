@@ -31,12 +31,13 @@
     'plant-monitor.html', // Catmon Plant Monitoring (Production/Warehouse/Management nag-a-update; iba view-only; import = Warehouse/Management)
     'item-catalog.html', // Item Catalog (read-only: code, description, category, unit)
     'capex.html',        // CAPEX: employee files own request, sees only own (see capex.js)
+    'room-reservation.html', // Room Reservation: lahat ng department nakakakita at nakaka-request
     'tickets.html'       // Tickets: report a bug / request a function, sees only own tickets (see tickets.js)
   ];
   
   // ── Department roles (per plant access matrix) ───────────────────────────────
   // Lahat ay may Messaging + (Help: About / Tickets / Break Room). Ang iba ay depende sa departamento.
-  var COMMON_PAGES = ['chat.html', 'about.html', 'block-blast.html', 'tickets.html'];
+  var COMMON_PAGES = ['chat.html', 'about.html', 'block-blast.html', 'tickets.html', 'room-reservation.html'];
   var DEPT_PAGES = {
     engineering: ['my-requests.html', 'new-mrif.html', 'new-mrif-manual.html', 'mrif-budget.html', 'item-catalog.html', 'project-costing.html', 'imported-monitor.html', 'capex.html', 'plant-monitor.html'],
     logistics:   ['my-requests.html', 'new-mrif.html', 'new-mrif-manual.html', 'mrif-budget.html', 'item-catalog.html', 'capex.html', 'plant-monitor.html'],
@@ -54,8 +55,8 @@
 
   // Procurement / Finance: read-only, specific pages only
   var VIEWER_PAGES = {
-    procurement: ['mrr-monitoring.html', 'prf-monitor.html', 'capex.html', 'replenishment.html', 'imported-monitor.html', 'plant-monitor.html', 'item-catalog.html', 'chat.html', 'about.html', 'block-blast.html', 'tickets.html'],
-    finance: ['management-dashboard.html', 'mrif-monitoring.html', 'project-costing.html', 'mrif-budget.html', 'plant-monitor.html', 'scrap-monitor.html', 'fixed-assets.html', 'capex.html', 'item-catalog.html', 'chat.html', 'about.html', 'block-blast.html', 'tickets.html']
+    procurement: ['mrr-monitoring.html', 'prf-monitor.html', 'capex.html', 'replenishment.html', 'imported-monitor.html', 'plant-monitor.html', 'item-catalog.html', 'chat.html', 'about.html', 'block-blast.html', 'tickets.html', 'room-reservation.html'],
+    finance: ['management-dashboard.html', 'mrif-monitoring.html', 'project-costing.html', 'mrif-budget.html', 'plant-monitor.html', 'scrap-monitor.html', 'fixed-assets.html', 'capex.html', 'item-catalog.html', 'chat.html', 'about.html', 'block-blast.html', 'tickets.html', 'room-reservation.html']
   };
   var VIEWER_HOME = { procurement: 'mrr-monitoring.html', finance: 'mrif-monitoring.html' };
 
@@ -117,8 +118,10 @@
             }
           }
           // TICKETS: any role may file a ticket and comment (POST only). Status changes (PATCH) are Dev-only and Dev is never read-only on tickets.html.
+          // ROOM RESERVATION: read-only roles (Procurement / Finance) may still request a room and cancel their own request
+          var rsvWrite = _getCurrentPage() === 'room-reservation.html' && (m === 'POST' || m === 'PATCH') && /\/rest\/v1\/erp_room_reservations/.test(url);
           var ticketPost = m === 'POST' && /\/rest\/v1\/erp_ticket(s|_comments)(\?|$)/.test(url);
-          if (m !== 'GET' && m !== 'HEAD' && m !== 'OPTIONS' && url.indexOf('/rest/v1/') !== -1 && !SAFE.test(url) && !scrapAr && !capexPatch && !faPatch && !eprfAck && !prfApproval && !mbWrite && !plantCm && !ticketPost) {
+          if (m !== 'GET' && m !== 'HEAD' && m !== 'OPTIONS' && url.indexOf('/rest/v1/') !== -1 && !SAFE.test(url) && !scrapAr && !capexPatch && !faPatch && !eprfAck && !prfApproval && !mbWrite && !plantCm && !ticketPost && !rsvWrite) {
             console.warn('[ERP Guard] Read-only role blocked ' + m + ' ' + url);
             _viewOnlyToast(role);
             return Promise.resolve(new Response(JSON.stringify({ error: 'Read-only access' }), { status: 403, headers: { 'Content-Type': 'application/json' } }));
@@ -131,6 +134,7 @@
         var b = document.createElement('div');
         b.className = 'erp-readonly-badge';
         b.textContent = _getCurrentPage() === 'tickets.html' ? role.toUpperCase() + ' · can report & reply only' : (role === 'management' || role === 'dev') ? 'VIEW ONLY · ' + role.toUpperCase() : _getCurrentPage() === 'scrap-monitor.html' ? role.toUpperCase() + ' · VIEW ONLY' : (_getCurrentPage() === 'fixed-assets.html' ? role.toUpperCase() + ' · asset details update only' : _getCurrentPage() === 'capex.html' ? role.toUpperCase() + ' · PRF / PO entry & approval only' : (_getCurrentPage() === 'tickets.html' ? role.toUpperCase() + ' · can report & reply only' : 'READ-ONLY · ' + role.toUpperCase()));
+        if (_getCurrentPage() === 'room-reservation.html') b.textContent = role.toUpperCase() + ' · reserve & view';
         document.body.appendChild(b);
       });
     } catch (e) {}
