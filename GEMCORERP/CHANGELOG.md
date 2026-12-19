@@ -2,18 +2,38 @@
 
 Every change or addition to the system is recorded here, newest first. Each entry lists what changed, why it matters, the files to upload, and any SQL to run in the Supabase SQL Editor. Release numbers: a new feature raises the release by 0.1, a fix by 0.01. IDs (CL-nnn) are permanent.
 
-## [1.6.0] - 2026-12-17
+## [1.5.5] - 2026-12-17
 
-### Added
-- **CL-017 · MRIF Material Budget Lock.** Each SOF now has a material budget: **(SOF Amount − GP Amount) − 26% of the FabMat/Consu amount**. The GP amount and the FabMat/Consu amount are entered per SOF on the MRIF Material Budget page (a blank GP uses the default 20% of the SOF Amount). The 26% labor and overhead applies to FabMat/Consu only; components carry no 26%, so a components-only SOF is entered as FabMat/Consu 0 and its whole COGS is the material budget. Example, Lomarkeen SOF 13564: ₱5,650,000 − ₱1,193,892.31 GP = ₱4,456,107.69 COGS; 26% of ₱1,400,000 FabMat/Consu = ₱364,000; material budget ₱4,092,107.69. A SOF whose FabMat/Consu amount is not entered yet is not locked: it shows as "Needs budget details" and the requester only sees a notice. New MRIF requests, with JO or manual, are checked against it. Below 90% nothing changes. From 90% the requester gets a warning, and Production, the Plant Manager and Management are notified. From 100% the request is locked: the requester writes a reason and asks for approval, and the Plant Manager (login YHET) approves or rejects on the new **MRIF Material Budget** page. After approval the SOF is open again and every MRIF made under the approval is logged. The approver can lock the SOF again. "Used" is the Project Cost of the SOF (MRIF issued minus MRS returned, all JOs) plus the open balance of MRIFs still PENDING or PARTIAL plus the request being made. The page also shows every SOF with its budget, % used and status, the full log, and settings (default GP %, labor & overhead %, warning %, lock %, approvers). Management, Dev and the approver can set the FabMat/Consu and GP amounts of a SOF; each change is logged (event Budget set).
-  - Why: materials must not overrun the PO unnoticed, and a stop must not become a late delivery, so Production can ask and get approval quickly.
-  - Files: `mrif-budget.js`, `mrif-budget-page.js`, `mrif-budget.html`, `new-mrif.js`, `new-mrif.html`, `new-mrif-manual.js`, `new-mrif-manual.html`, `erp-guard.js`, `erp-nav.js`, `notifications.js`, `notif-alerts.js`, `sw.js`, `erp-config.js`, `docs/CHANGELOG.md`, `docs/SYSTEM_DOCUMENTATION.md`, `CHANGELOG.md`, `SYSTEM_DOCUMENTATION.md`
-  - SQL: `mrif-budget.sql` (tables `erp_mrif_budget_settings`, `erp_mrif_budget_requests`, `erp_mrif_budget_log`, `erp_mrif_budget_sof`). Until it is run, no request is blocked.
-  - Limits: the check runs in the browser, like the other guards. It does not apply to a manual MRIF without a SOF No., to a SOF with no SOF Amount, or if the check itself fails (the MRIF is saved and a warning is shown). Documents edited after they are saved are not re-checked.
-  - **Master switch:** the lock is **OFF by default**. Management or Dev turn it ON or OFF in Settings of the MRIF Material Budget page (every switch is logged). While it is OFF, MRIF requests are never checked, warned or blocked, and no budget alerts are sent. The page, the per-SOF budgets and the log stay available so the numbers can be prepared. Nothing is deleted when it is switched off.
+### Changed
+- **CL-019 · The printed PRF shows only the rows that have items, and the signatures always print.** The form no longer pads to 30 blank rows. The page grows with the number of items and the Prepared / Noted / Approved By block follows right after the table, so nothing is cut off at the bottom (this was clipping the signature lines and captions on an E-PRF with its banner). A PRF with more than 30 items now continues on a second page with the column headings repeated and the signatures on the last page; before, rows past the page were hidden. Checked by rendering 1, 5, 30 and 40 items, with and without the E-PRF banner: every item row prints and the signature block is complete.
+  - Files: `prf-print.js`
+  - SQL: none.
+
+## [1.5.4] - 2026-12-17
 
 ### Fixed
-- **CL-018 · Plant Monitoring comments blocked for read-only roles.** `erp-guard.js` again allows every role to post and delete comments on a plant line (`erp_plant_comments`); this was missing from the file that was uploaded.
+- **CL-018 · Printed PRF cut off the name, line and caption under "Prepared By / Noted By / Approved By".** The e-signature layout added about 0.16 in of height to a form whose page height is fixed, so on a full form (especially an E-PRF with its banner) the signature area was pushed past the bottom of the page and clipped. The signature block now takes exactly the same height as before: the signature image is drawn over the printed name, and the "FOR APPROVAL - not valid until signed" note sits in the top-right corner outside the layout. Checked by rendering legacy, pending and fully approved forms: the signature lines and captions sit at the same position in all three.
+  - Files: `prf-print.js`
+  - SQL: none.
+
+## [1.5.3] - 2026-12-17
+
+### Changed
+- **CL-017 · Canceled PRFs and items are hidden by default in PRF Monitor.** Both tabs (By PRF and By Item) now leave out canceled records unless asked, so the list shows only live work. A line under the filters says how many canceled PRFs and items are hidden, with an **Ipakita** link. The Status filter has a new option **All incl. Canceled**; choosing **Canceled** shows only canceled. **Clear** returns to the default. The KPI cards still count canceled items.
+  - Files: `prf-monitor.js`, `prf-monitor.html`
+  - SQL: none.
+
+### Fixed
+- **Canceled PRFs still showed "Sign needed (you)" and counted as waiting for approval.** Canceled PRFs now show no approval badge or buttons, are no longer counted in the approvals bar or the "Waiting for approval" filter, and the details panel just says they are canceled.
+  - Files: `prf-approval.js`
+  - SQL: none.
+
+## [1.5.2] - 2026-12-17
+
+### Fixed
+- **CL-016 · Create PRF failed with "reqSig is not defined".** The requestor-signature check from 1.5.0 had been placed in the wrong function (the on-screen plan preview, `rpRenderPrfPlan`) instead of the one that creates the PRF (`rpSubmitPrf`). Result: Create PRF / Create E-PRF stopped with an error, and the "no signature yet" confirmation could pop up each time the window refreshed. The check now runs once, in `rpSubmitPrf`, before the PRF is created. Signing now or later on the tablet works as described in CL-015.
+  - Files: `replenishment.js`
+  - SQL: none.
 
 ## [1.5.1] - 2026-12-17
 

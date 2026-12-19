@@ -85,7 +85,7 @@ function buildPrfPrintHtml(prf, items) {
 
   var itemsHtml = '';
   var totalItems = items.length;
-  var MIN_ROWS = 30;
+  var MIN_ROWS = 0;   // only the real items are printed (no blank rows up to 30)
 
   for (var i = 0; i < Math.max(totalItems, MIN_ROWS); i++) {
     var it = items[i];
@@ -353,7 +353,7 @@ function getPrintStyles(forPrint) {
   css.push(
     S + ', .prf-print-sheet { box-sizing: border-box; }',
     '.prf-print-sheet * { box-sizing: border-box; }',
-    '.prf-print-sheet { position: relative; width: 8in; height: 10.5in; margin: 0 auto; background: #fff; color: #000; font-family: Arial, Helvetica, sans-serif; font-size: 8pt; display: flex; flex-direction: column; overflow: hidden; }',
+    '.prf-print-sheet { position: relative; width: 8in; margin: 0 auto; background: #fff; color: #000; font-family: Arial, Helvetica, sans-serif; font-size: 8pt; display: block; }',
 
     S + '.prf-print-header { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; height: 0.62in; }',
     S + '.prf-print-logo img { height: 0.56in; width: auto; }',
@@ -368,14 +368,15 @@ function getPrintStyles(forPrint) {
     S + '.prf-print-items { flex: 0 0 auto; width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 7.5pt; }',
     S + '.prf-print-items th, ' + S + '.prf-print-items td { border: 1px solid #000; padding: 0 3px; vertical-align: middle; line-height: 1.1; overflow: hidden; }',
     S + '.prf-print-items th { background: #f0f0f0; font-weight: bold; text-align: center; font-size: 6pt; line-height: 1.15; height: 0.44in; padding: 2px 2px; word-break: normal; }',
-    S + '.prf-print-items tbody tr { height: ' + PRF_PRINT_ROW_H + '; }',
+    S + '.prf-print-items thead { display: table-header-group; }',
+    S + '.prf-print-items tbody tr { height: ' + PRF_PRINT_ROW_H + '; page-break-inside: avoid; break-inside: avoid; }',
     S + '.prf-print-td-center { text-align: center; }',
     S + '.prf-print-td-item-code { font-family: "Courier New", monospace; font-weight: 700; font-size: 7pt; }',
     S + '.prf-print-td-desc { text-align: left; font-size: 7pt; word-wrap: break-word; }',
     S + '.prf-print-td-remarks { text-align: left; font-size: 6.5pt; }',
     S + '.prf-print-qty { font-weight: bold; }',
 
-    S + '.prf-print-signatures { flex: 0 0 auto; margin-top: auto; padding: 0.1in 3% 0; display: flex; justify-content: space-between; }',
+    S + '.prf-print-signatures { margin-top: 0.3in; padding: 0.1in 3% 0; display: flex; justify-content: space-between; page-break-inside: avoid; break-inside: avoid; }',
     S + '.prf-print-sig-block { width: 30%; text-align: center; }',
     S + '.prf-print-sig-label { font-weight: bold; font-size: 8pt; text-align: left; margin-bottom: 0.14in; }',
     S + '.prf-print-sig-line { border-bottom: 1px solid #000; min-height: 0.2in; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 1px; }',

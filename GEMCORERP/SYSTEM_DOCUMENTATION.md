@@ -1,7 +1,7 @@
 # GEMCOR ERP — System Documentation
 
 **Productivity Cup 2026 entry** · Reference: Memorandum GPI-HRD-45-26
-**Release:** 1.5.1 · **Last updated:** 2026-12-17 · Every change is recorded in [CHANGELOG.md](CHANGELOG.md)
+**Release:** 1.5.5 · **Last updated:** 2026-12-17 · Every change is recorded in [CHANGELOG.md](CHANGELOG.md)
 **System owner and developer:** Erwin Sister, Inventory Management Team, Greenmetal Electric Manufacturing Corp. (GEMCOR)
 
 ## 1. Executive Summary
@@ -121,7 +121,6 @@ Each role lands on its own home page, and an access guard restricts pages by rol
 | My Requests | Requester's own dashboard |
 | Edit Requests | Permission workflow for changing submitted documents |
 | SOF Tracker and Project Costing | Track SOFs and compute cost per JO or SOF (MRIF issued minus MRS returned) |
-| MRIF Material Budget | Material budget per SOF ((SOF Amount − GP) − 26% of FabMat/Consu, entered per SOF): warning at 90%, lock at 100% until the Plant Manager approves (master on/off switch, OFF by default), with a full log |
 | Operations Floor | Live view of who is working on what, from requests, locks and print log |
 
 ### 5.2 Inventory
@@ -210,6 +209,7 @@ flowchart TD
 - Every decision (signed, approved, rejected, reset) is logged with user, time and comment in `erp_prf_approvals`.
 - The Head and Plant Manager are set by an administrator or Dev (**Set approvers** in PRF Monitor); until set, only an administrator can sign that step.
 - PRFs created before this release are marked approved (legacy) and are not asked for e-signatures.
+- Canceled PRFs are ignored by the approval chain (no badge, no signature needed). In PRF Monitor, canceled PRFs and items are hidden by default; the Status filter can show them.
 
 ### 6.3 QR-based inventory count
 
@@ -225,7 +225,7 @@ Stock and conflict alerts are polled every minute and appear as a banner on ever
 
 ### 6.5 Data integrity by design
 
-Material budget lock per SOF: warning at 90%, locked at 100% until the Plant Manager approves, every approval and over-budget request logged. Insert-only stock ledger (each movement recorded once), all-or-nothing transactions, safe document numbering, request locks, ledger cost freeze, and an audit trail with reason, user and timestamp for every correction.
+Insert-only stock ledger (each movement recorded once), all-or-nothing transactions, safe document numbering, request locks, ledger cost freeze, and an audit trail with reason, user and timestamp for every correction.
 
 ### 6.6 Productivity tools built in
 
@@ -233,7 +233,7 @@ Global search (Ctrl+K), bulk print with one preview, an already-printed notice, 
 
 ### 6.7 Standard printable forms
 
-MRIF, MRR, MRS, PRF, CAPEX (F-PUR-003b), Accountability Form (F-IVM-006), Acknowledgement Receipt and the Scrap Selling Form print from the system in company format. The Scrap Selling Form prints on the top half of a whole bond paper, with only the rows that have values.
+MRIF, MRR, MRS, PRF, CAPEX (F-PUR-003b), Accountability Form (F-IVM-006), Acknowledgement Receipt and the Scrap Selling Form print from the system in company format. The Scrap Selling Form prints on the top half of a whole bond paper, with only the rows that have values. The PRF also prints only the rows that have items, carries the e-signatures, and continues on a second page (headings repeated) when it has more than 30 items.
 
 ## 7. Core Process Flows
 
