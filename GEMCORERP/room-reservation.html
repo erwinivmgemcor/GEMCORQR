@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GEMCOR ERP — Room Reservation</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1e3a5f">
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="erp-design-system.css">
+<link rel="stylesheet" href="erp-styles.css">
+<link rel="stylesheet" href="erp-nav.css">
+<link rel="stylesheet" href="erp-notif.css">
+<script src="erp-theme.js"></script>
+<script src="erp-guard.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script defer src="erp-config.js"></script>
+<script defer src="erp-supabase.js"></script>
+<script defer src="erp-nav.js"></script>
+<script defer src="room-reservation.js"></script>
+<script defer src="notif-alerts.js"></script>
+<script defer src="notifications.js"></script>
+<script defer src="js/update.js"></script>
+<style>
+  .rv-cal{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+  .rv-dow{font-size:.72rem;font-weight:700;color:#64748b;text-align:center;text-transform:uppercase;letter-spacing:.05em}
+  .rv-day{min-height:104px;background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:6px;cursor:pointer;transition:.15s;overflow:hidden}
+  .rv-day:hover{border-color:#1e3a5f;box-shadow:0 4px 14px rgba(30,58,95,.12)}
+  .rv-day.out{background:#f8fafc;opacity:.55} .rv-day.today{border:2px solid #1e3a5f} .rv-day.past{cursor:default;background:#f1f5f9}
+  .rv-day .n{font-size:.78rem;font-weight:700;color:#334155;display:flex;justify-content:space-between}
+  .rv-chip{display:block;font-size:.66rem;line-height:1.25;border-radius:5px;padding:2px 5px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#fff}
+  .rv-MEETING{background:#2563eb} .rv-BOARD{background:#7c3aed}
+  .rv-PENDING{background-image:repeating-linear-gradient(45deg,rgba(255,255,255,.28) 0 5px,transparent 5px 10px);outline:1px dashed #f59e0b}
+  .rv-more{font-size:.66rem;color:#64748b;margin-top:2px}
+  .rv-pill{display:inline-block;font-size:.7rem;font-weight:700;padding:2px 10px;border-radius:20px}
+  .rv-s-PENDING{background:#fef3c7;color:#b45309} .rv-s-APPROVED{background:#dcfce7;color:#15803d} .rv-s-REJECTED{background:#fee2e2;color:#b91c1c} .rv-s-CANCELLED{background:#f1f5f9;color:#64748b}
+  .rv-chipbtn{border:1px solid #cbd5e1;background:#fff;border-radius:20px;padding:4px 14px;font-size:.8rem;cursor:pointer} .rv-chipbtn.on{background:#1e3a5f;color:#fff;border-color:#1e3a5f}
+  .rv-slot{display:flex;gap:10px;align-items:center;border:1px solid #e2e8f0;border-left:4px solid #2563eb;border-radius:10px;padding:8px 12px;margin-bottom:8px;background:#fff;font-size:.85rem}
+  .rv-slot.BOARD{border-left-color:#7c3aed} .rv-slot.PENDING{border-left-style:dashed;border-left-color:#f59e0b}
+  .rv-legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+  .rv-chartbox{position:relative;height:260px}
+  @media(max-width:720px){.rv-day{min-height:70px}.rv-chip{font-size:.58rem}}
+</style>
+</head>
+<body>
+<nav class="erp-topbar">
+  <div class="erp-topbar-left">
+    <img src="../gemcor-logo.png" alt="GEMCOR" class="erp-logo" onerror="this.style.display='none'">
+    <div><div class="erp-brand">GEMCOR ERP</div><div class="erp-brand-sub">Room Reservation <span class="badge-live">LIVE</span></div></div>
+  </div>
+  <div id="erpNavBar"></div>
+  <div class="erp-topbar-right">
+    <div class="erp-health" id="erpHealthBadge"><span class="dot dot-pending"></span><span id="erpHealthText">Checking...</span></div>
+    <button class="erp-btn-icon" onclick="rvLoad()" title="Refresh"><i class="bi bi-arrow-clockwise"></i></button>
+  </div>
+</nav>
+
+<div class="erp-container">
+  <div class="erp-page-header">
+    <div>
+      <div class="erp-page-title"><i class="bi bi-calendar-check"></i><span>Room Reservation</span></div>
+      <div class="erp-breadcrumb"><span>Meeting Room &amp; Board Room &middot; seen by all departments &middot; approved by HR</span></div>
+    </div>
+    <button class="btn btn-primary" onclick="rvOpenForm()"><i class="bi bi-plus-lg"></i> Reserve a room</button>
+  </div>
+
+  <div class="alert alert-warning small py-2" id="rvSetup" style="display:none"></div>
+
+  <div class="erp-kpi-row" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-bottom:20px;">
+    <div class="erp-kpi-card kpi-amber"><div class="kpi-icon"><i class="bi bi-hourglass-split"></i></div><div class="kpi-content"><div class="kpi-label">Waiting for HR</div><div class="kpi-value" id="kPend">&mdash;</div><div class="kpi-sub">Pending requests</div></div></div>
+    <div class="erp-kpi-card kpi-blue"><div class="kpi-icon"><i class="bi bi-calendar2-check"></i></div><div class="kpi-content"><div class="kpi-label">Approved this month</div><div class="kpi-value" id="kAppr">&mdash;</div><div class="kpi-sub" id="kApprSub">&nbsp;</div></div></div>
+    <div class="erp-kpi-card kpi-green"><div class="kpi-icon"><i class="bi bi-speedometer2"></i></div><div class="kpi-content"><div class="kpi-label">Room utilization</div><div class="kpi-value" id="kUtil">&mdash;</div><div class="kpi-sub">Booked hours vs. 8h &times; working days</div></div></div>
+    <div class="erp-kpi-card kpi-blue"><div class="kpi-icon"><i class="bi bi-person-check"></i></div><div class="kpi-content"><div class="kpi-label">My upcoming</div><div class="kpi-value" id="kMine">&mdash;</div><div class="kpi-sub">Approved &amp; pending</div></div></div>
+  </div>
+
+  <ul class="nav nav-tabs mb-3" id="rvTabs">
+    <li class="nav-item"><a class="nav-link active" href="#" data-tab="cal"><i class="bi bi-calendar3 me-1"></i>Calendar</a></li>
+    <li class="nav-item"><a class="nav-link" href="#" data-tab="req"><i class="bi bi-inbox me-1"></i><span id="rvReqLabel">My Requests</span> <span class="badge bg-danger ms-1" id="rvPendBadge" style="display:none"></span></a></li>
+    <li class="nav-item"><a class="nav-link" href="#" data-tab="mon"><i class="bi bi-bar-chart-line me-1"></i>Monitoring</a></li>
+  </ul>
+
+  <!-- CALENDAR -->
+  <div id="paneCal">
+    <div class="erp-card" style="padding:16px 18px">
+      <div class="d-flex flex-wrap gap-2 align-items-center justify-content-between mb-3">
+        <div class="d-flex align-items-center gap-2">
+          <button class="btn btn-outline-secondary btn-sm" onclick="rvMonth(-1)"><i class="bi bi-chevron-left"></i></button>
+          <h5 class="m-0" id="rvMonthLabel" style="min-width:170px;text-align:center"></h5>
+          <button class="btn btn-outline-secondary btn-sm" onclick="rvMonth(1)"><i class="bi bi-chevron-right"></i></button>
+          <button class="btn btn-outline-primary btn-sm" onclick="rvMonth(0)">Today</button>
+        </div>
+        <div class="d-flex flex-wrap gap-2 align-items-center">
+          <span class="rv-chipbtn on" data-room="" onclick="rvRoom(this)">All rooms</span>
+          <span class="rv-chipbtn" data-room="MEETING" onclick="rvRoom(this)">Meeting Room</span>
+          <span class="rv-chipbtn" data-room="BOARD" onclick="rvRoom(this)">Board Room</span>
+        </div>
+      </div>
+      <div class="rv-legend small text-muted mb-2">
+        <span class="me-3"><i style="background:#2563eb"></i>Meeting Room</span>
+        <span class="me-3"><i style="background:#7c3aed"></i>Board Room</span>
+        <span><i style="background:repeating-linear-gradient(45deg,#cbd5e1 0 4px,#fff 4px 8px);outline:1px dashed #f59e0b"></i>Pending (waiting for HR)</span>
+      </div>
+      <div class="rv-cal mb-1" id="rvDow"></div>
+      <div class="rv-cal" id="rvGrid"></div>
+    </div>
+  </div>
+
+  <!-- REQUESTS -->
+  <div id="paneReq" style="display:none">
+    <div class="erp-card" style="padding:16px 18px">
+      <div class="d-flex flex-wrap gap-2 mb-3" id="rvReqFilters"></div>
+      <div id="rvReqList"></div>
+    </div>
+  </div>
+
+  <!-- MONITORING -->
+  <div id="paneMon" style="display:none">
+    <div class="row g-3">
+      <div class="col-lg-6"><div class="erp-card" style="padding:16px 18px"><strong>Booked hours per department</strong><div class="small text-muted mb-2" id="monSub1"></div><div class="rv-chartbox"><canvas id="chDept"></canvas></div></div></div>
+      <div class="col-lg-6"><div class="erp-card" style="padding:16px 18px"><strong>Booked hours by weekday</strong><div class="small text-muted mb-2">Approved bookings, per room</div><div class="rv-chartbox"><canvas id="chDow"></canvas></div></div></div>
+      <div class="col-lg-6"><div class="erp-card" style="padding:16px 18px"><strong>Requests by status</strong><div class="small text-muted mb-2">This month</div><div class="rv-chartbox"><canvas id="chStatus"></canvas></div></div></div>
+      <div class="col-lg-6"><div class="erp-card" style="padding:16px 18px"><strong>Busiest hours of the day</strong><div class="small text-muted mb-2">Number of approved bookings covering each hour</div><div class="rv-chartbox"><canvas id="chHour"></canvas></div></div></div>
+    </div>
+  </div>
+</div>
+
+<!-- Reserve modal -->
+<div class="modal fade" id="rvModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+  <div class="modal-header"><h5 class="modal-title"><i class="bi bi-calendar-plus me-2"></i>Reserve a room</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    <div class="row g-2">
+      <div class="col-12"><label class="form-label small fw-semibold">Room</label>
+        <select id="fRoom" class="form-select" onchange="rvCheck()"><option value="MEETING">Meeting Room</option><option value="BOARD">Board Room</option></select></div>
+      <div class="col-12"><label class="form-label small fw-semibold">Date</label><input type="date" id="fDate" class="form-control" onchange="rvCheck()"></div>
+      <div class="col-6"><label class="form-label small fw-semibold">From</label><input type="time" id="fFrom" class="form-control" step="900" min="06:00" max="20:00" value="09:00" onchange="rvCheck()"></div>
+      <div class="col-6"><label class="form-label small fw-semibold">To</label><input type="time" id="fTo" class="form-control" step="900" min="06:00" max="20:00" value="10:00" onchange="rvCheck()"></div>
+      <div class="col-12" id="fDayInfo"></div>
+      <div class="col-12"><label class="form-label small fw-semibold">Meeting title</label><input id="fTitle" class="form-control" maxlength="80" placeholder="e.g. Weekly production meeting"></div>
+      <div class="col-5"><label class="form-label small fw-semibold">Attendees</label><input type="number" id="fAtt" class="form-control" min="1" max="100" placeholder="0"></div>
+      <div class="col-7"><label class="form-label small fw-semibold">Department</label><input id="fDept" class="form-control" readonly></div>
+      <div class="col-12"><label class="form-label small fw-semibold">Notes <span class="text-muted fw-normal">(optional)</span></label><textarea id="fNote" class="form-control" rows="2" placeholder="Projector, setup, visitors..."></textarea></div>
+    </div>
+    <div id="fMsg" class="mt-2"></div>
+  </div>
+  <div class="modal-footer"><button class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary" id="fSubmit" onclick="rvSubmit()">Send request to HR</button></div>
+</div></div></div>
+
+<!-- Day modal -->
+<div class="modal fade" id="rvDayModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+  <div class="modal-header"><h5 class="modal-title" id="rvDayTitle"></h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body" id="rvDayBody"></div>
+  <div class="modal-footer"><button class="btn btn-primary" id="rvDayBtn">Reserve this day</button></div>
+</div></div></div>
+
+<!-- Reject modal -->
+<div class="modal fade" id="rvRejModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+  <div class="modal-header"><h5 class="modal-title">Reject request</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body"><label class="form-label small fw-semibold">Reason (the requester will see this)</label><textarea id="rejNote" class="form-control" rows="3"></textarea></div>
+  <div class="modal-footer"><button class="btn btn-light" data-bs-dismiss="modal">Back</button><button class="btn btn-danger" id="rejBtn">Reject</button></div>
+</div></div></div>
+
+<div class="toast-container position-fixed bottom-0 end-0 p-3"><div id="erpToast" class="toast erp-toast"><div class="toast-body" id="erpToastBody">Message</div></div></div>
+</body>
+</html>
