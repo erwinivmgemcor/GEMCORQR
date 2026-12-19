@@ -392,6 +392,19 @@
       ]
     },
     {
+      id: 'facilities',
+      label: 'Facilities',
+      items: [
+        {
+          id: 'room-reservation',
+          label: 'Room Reservation',
+          icon: 'bi-calendar-check',
+          href: 'room-reservation.html',
+          roles: ['warehouse', 'production', 'engineering', 'logistics', 'qc', 'qcas', 'hr', 'gpiivm', 'procurement', 'finance', 'management', 'dev']
+        }
+      ]
+    },
+    {
       id: 'breakroom',
       label: 'Break Room',
       items: [
@@ -465,6 +478,7 @@
     'aging-monitor': 'Aging Monitor',
     'fixed-assets': 'Asset Management',
     'capex': 'CAPEX & Accountability',
+    'room-reservation': 'Room Reservation',
     'ar-form': 'AR (Acknowledgement Receipt)',
     'hot-dipped': 'Hot Dipped Monitoring',
     'scrap-monitor': 'Scrap Monitoring',
