@@ -587,7 +587,8 @@ function icExtractItemCode(text) {
 // v1.4: SPOT count — kapag wala pa sa session ang item, idagdag on the spot.
 function icIsOpenSpot() {
   var s = _ic.currentSession;
-  return !!(s && s.count_type === 'SPOT' && s.status === 'IN_PROGRESS');
+  // FULL din: ang mga item na na-add sa system AFTER ginawa ang count ay wala pa sa listahan.
+  return !!(s && (s.count_type === 'SPOT' || s.count_type === 'FULL') && s.status === 'IN_PROGRESS');
 }
 
 async function icAddSpotItem(itemCode) {
