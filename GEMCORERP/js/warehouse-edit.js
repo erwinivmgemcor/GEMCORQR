@@ -249,15 +249,18 @@ function _renderEditForm(doc) {
        +      '</div>';
 
   var dateVal = '';
-  var dateRaw = doc.date_prepared || doc.created_at || '';
+  var dateRaw = doc.created_at || doc.date_prepared || '';   // parehong petsa ng nasa listahan
   if (dateRaw) {
     try {
       var d = new Date(dateRaw);
       if (!isNaN(d.getTime())) {
-        dateVal = d.toISOString().split('T')[0];
+        dateVal = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');   // local, hindi UTC
       }
     } catch(e) {}
   }
+  _whEditState.shownDate = dateVal;
+  _whEditState.createdAt = doc.created_at || null;
+
   html +=     '<div class="col-md-6">'
        +        '<label class="form-label small fw-bold">Date</label>'
        +        '<input type="date" class="form-control" id="whEditDate" value="' + dateVal + '">'
@@ -468,6 +471,25 @@ async function _whVerifyRemoved(ids) {
   }
 }
 
+// Redate: ang mga listahan ay created_at ang binabasa, kaya kailangang ilipat din ito (pareho ang oras, petsa lang ang iba).
+async function _whMoveListDate(docNo, newDate) {
+  if (!newDate || newDate === _whEditState.shownDate || !_whEditState.createdAt) return;
+  try {
+    var p = newDate.split('-').map(Number);
+    var d = new Date(_whEditState.createdAt);
+    d.setFullYear(p[0], p[1] - 1, p[2]);
+    var res = await fetch(erpUrl('documents?doc_no=eq.' + encodeURIComponent(docNo)), {
+      method: 'PATCH',
+      headers: erpHeaders({ 'Prefer': 'return=representation' }),
+      body: JSON.stringify({ created_at: d.toISOString() })
+    });
+    if (!res.ok || !(await res.json()).length) throw new Error('HTTP ' + res.status);
+  } catch (e) {
+    console.error('[WarehouseEdit] redate failed', e);
+    alert('Na-save ang edit, pero HINDI nailipat ang petsa sa listahan: ' + e.message);
+  }
+}
+
 async function _saveWarehouseEdit() {
   if (_whEditState.isSaving) return;
   if (_whEditState.correctionMode) return _saveWhCorrection();
@@ -565,6 +587,7 @@ async function _saveWarehouseEdit() {
     }
 
     console.log('[WarehouseEdit] ✅ Document header updated');
+    await _whMoveListDate(_whEditState.docNo, newDate);
 
     // STEP 2: Handle items
     var originalIds = _whEditState.originalItems.map(function(it) { return it.id; }).filter(Boolean);
@@ -930,6 +953,7 @@ async function _saveWhFullEdit() {
     }
     var data = await res.json();
     if (!data || !data.success) throw new Error((data && data.error) || 'Save failed');
+    await _whMoveListDate(_whEditState.docNo, dv);
 
     _closeEditModal();
     erpShowToast('✅ Saved: ' + _whEditState.docNo + ' (' + data.status + ')', 'success');
