@@ -289,12 +289,9 @@ function mdashRenderKPIs(data) {
   animateValue(elMrif, 0, act.mrif_value || 0, 1200, true);
   document.getElementById('mdashKpiMrifSub').textContent = (act.mrif_count || 0) + ' docs issued · ' + mdashPeriodLabel();
 
-  // 7. Replenishment — STD (standard stock) lang ang binibilang; ang PROJ ay hindi nire-replenish
-  mdashRenderReplenishCard(s);
-
-  // 8. Out of Stock
-  // STD lang ang binibilang; ang PROJ ay makikita sa pag-click ng card (tab na PROJ)
-  mdashRenderOosCard(s);
+  // 7 at 8. Inventory Variance at Stock Availability (ang replenishment at out-of-stock ay nasa Stock Monitor na)
+  mdashRenderVarCard();
+  mdashRenderAvailCard();
 
   // 9. Beginning Inventory (Nov 1) — async, hindi hinaharang ang ibang cards
   mdashRenderBegCard();
@@ -688,7 +685,7 @@ function mdashRenderActiveFilters() {
     '<span class="mdash-af-label"><i class="bi bi-funnel-fill"></i> Active filters</span>' + chips.join('') +
     '<button type="button" class="mdash-af-clear" onclick="mdashClearFilter(\'all\')"><i class="bi bi-arrow-counterclockwise me-1"></i>Clear all</button>' +
     (monthOn ? '<div class="mdash-af-note">Ang mga <b>transaction</b> (MRR, MRIF, turnover, issued/received lists at daily chart) ay <b>' + erpEsc(mdashPeriodLabel()) + ' lang</b>. ' +
-      'Ang stock value, replenishment at out-of-stock ay <b>live balances ngayon</b>, hindi month-end.</div>' : '');
+      'Ang stock value at availability ay <b>live balances ngayon</b>, hindi month-end.</div>' : '');
 }
 
 window.mdashClearFilter = function(key) {
@@ -779,7 +776,7 @@ function mdashExportCSV() {
 
   var headers = [
     'Item Code', 'Description', 'Category', 'Location', 'Unit',
-    'On-Hand', 'Unit Cost', 'On-Hand Cost', 'SOF Allocated Qty', 'Available Cost', 'Allocated Cost', 'Ave Monthly Consumption', 'Turnover (x/year)', 'Inventory Ratio (days)', 'ABC', 'Movement', 'Stock Class'
+    'On-Hand', 'Unit Cost', 'On-Hand Cost', 'SOF Allocated Qty', 'Available Cost', 'Allocated Cost', 'Ave Monthly Consumption', 'Turnover (x/year)', 'Inventory Turnover (days) (days)', 'ABC', 'Movement', 'Stock Class'
   ];
 
   var rows = _mdash.filteredItems.map(function(it) {
@@ -832,7 +829,7 @@ function _mdashCsvEsc(val) {
 // ═══════════════════════════════════════════════════════════
 function mdashShowLoading() {
   var ids = ['mdashKpiTotalItems', 'mdashKpiValue', 'mdashKpiAccuracy', 'mdashKpiTurnover', 'mdashKpiInvRatio',
-             'mdashKpiMrr', 'mdashKpiMrif', 'mdashKpiReplenish', 'mdashKpiOutOfStock', 'mdashKpiBeg'];
+             'mdashKpiMrr', 'mdashKpiMrif', 'mdashKpiVariance', 'mdashKpiAvail', 'mdashKpiBeg'];
   ids.forEach(function(id) {
     var el = document.getElementById(id);
     if (el) el.textContent = '...';
@@ -916,127 +913,91 @@ async function mdashLoadRepData(force) {
   return _mdashRep.pending;
 }
 
-function mdashCalcRep(filters) {
-  var map = {};
-  (_mdashRep.items || []).forEach(function(it) { map[it.item_code] = it; });
-  var out = { std: { count: 0, value: 0, critical: 0, urgent: 0 }, proj: { count: 0, value: 0 } };
-  (_mdashRep.rows || []).forEach(function(r) {
-    var it = map[r.item_code];
-    if (!it) return;                                   // deactivated / wala sa active items
-    if (filters) {
-      if (filters.category && it.category !== filters.category) return;
-      if (filters.location && it.location !== filters.location) return;
-      if (filters.stockClass && it.stock_classification !== filters.stockClass) return;
-    }
-    var oh = Number(r.on_hand != null ? r.on_hand : it.on_hand || 0);
-    var buf = Number(r.buffer_stock != null ? r.buffer_stock : it.buffer_stock || 0);
-    var value = Math.max(buf - oh, 0) * Number(it.unit_cost || 0);
-    var bucket = erpItemClass(it.active_consumption_months) === 'STD' ? out.std : out.proj;
-    bucket.count++; bucket.value += value;
-    if (bucket === out.std) {
-      var u = String(r.urgency || '').toUpperCase();
-      if (u === 'CRITICAL') out.std.critical++;
-      else if (u === 'URGENT') out.std.urgent++;
-    }
-  });
-  return out;
-}
-
+// INVENTORY VARIANCE = (physical count − dapat na qty) × unit cost
+// Pinakahuling bilang ng bawat item sa mga count session ng huling 90 araw.
 // ═══════════════════════════════════════════════════════════
-// OUT OF STOCK — STD lang sa card. Click ang card para makita ang listahan;
-// may tab na STD / PROJ / All kung kailangang ipakita ang project items.
-// ═══════════════════════════════════════════════════════════
-var _mdashOos = { std: [], proj: [], tab: 'STD', q: '' };
+var _mdashVar = { rows: [], seq: 0 };
 
-async function mdashRenderOosCard(s) {
-  var el = document.getElementById('mdashKpiOutOfStock');
-  if (!el) return;
-  var card = el.parentElement;
+async function mdashRenderVarCard() {
+  var el = document.getElementById('mdashKpiVariance'); if (!el) return;
+  var seq = ++_mdashVar.seq;
   try {
     await mdashLoadRepData();
-    var f = _mdash.filters || {}, std = [], proj = [];
-    (_mdashRep.items || []).forEach(function(it) {
-      if (f.category && it.category !== f.category) return;
-      if (f.location && it.location !== f.location) return;
-      if (f.stockClass && it.stock_classification !== f.stockClass) return;
-      if (Number(it.on_hand || 0) > 0) return;
-      (erpItemClass(it.active_consumption_months) === 'STD' ? std : proj).push(it);
+    var since = new Date(Date.now() - 90 * 86400000).toISOString();
+    var sessions = await erpFetchAll('erp_inventory_counts',
+      'select=id,count_no,status&status=in.(IN_PROGRESS,PENDING_REVIEW,APPROVED)&created_at=gte.' + encodeURIComponent(since) + '&order=created_at.asc') || [];
+    var lines = sessions.length ? await erpFetchAll('erp_inventory_count_items',
+      'select=id,count_id,item_code,counted_qty,system_qty,expected_qty,counted_at&counted_at=not.is.null&count_id=in.(' +
+      sessions.map(function(x) { return x.id; }).join(',') + ')&order=counted_at.asc,id.asc') : [];
+    // PENDING_REVIEW: kasama ang galaw pagkatapos ng bilang (gaya ng Inventory Count page)
+    var preview = {};
+    for (var i = 0; i < sessions.length; i++) {
+      if (sessions[i].status !== 'PENDING_REVIEW') continue;
+      try {
+        var res = await fetch(erpUrl('rpc/erp_ic_preview'), { method: 'POST', headers: erpHeaders(), body: JSON.stringify({ p_count_id: sessions[i].id }) });
+        if (res.ok) (await res.json() || []).forEach(function(p) { preview[p.id] = p.expected_qty; });
+      } catch (pe) { console.warn('[Variance] preview:', pe.message); }
+    }
+    if (seq !== _mdashVar.seq) return;
+    var latest = {}, items = {}, status = {}, f = _mdash.filters || {};
+    sessions.forEach(function(x) { status[x.id] = x.status; });
+    (lines || []).forEach(function(l) { latest[l.item_code] = l; });
+    (_mdashRep.items || []).forEach(function(it) { items[it.item_code] = it; });
+    var rows = [], n = 0, over = 0, short = 0, pending = false;
+    Object.keys(latest).forEach(function(code) {
+      var l = latest[code], it = items[code];
+      if (!it || (f.category && it.category !== f.category) || (f.location && it.location !== f.location) || (f.stockClass && it.stock_classification !== f.stockClass)) return;
+      var exp = preview[l.id] != null ? preview[l.id] : (l.expected_qty != null ? l.expected_qty : l.system_qty);
+      var qty = Math.round((Number(l.counted_qty || 0) - Number(exp || 0)) * 10000) / 10000;
+      var val = qty * Number(it.unit_cost || 0);
+      n++; if (status[l.count_id] !== 'APPROVED') pending = true;
+      if (val > 0) over += val; else short -= val;
+      if (qty) rows.push({ code: code, desc: it.description || '', exp: Number(exp || 0), counted: Number(l.counted_qty || 0), qty: qty, val: val });
     });
-    _mdashOos.std = std; _mdashOos.proj = proj;
-    animateValue(el, 0, std.length, 1000, false);
-    mdashSetSibSub(el, 'STD items with zero stock · as of now' + (proj.length ? ' · +' + proj.length.toLocaleString() + ' PROJ hidden' : ''));
-    card.classList.toggle('alert-pulse', std.length > 0);
-    card.setAttribute('title', 'Click to see the list (STD / PROJ)');
+    rows.sort(function(a, b) { return Math.abs(b.val) - Math.abs(a.val); });
+    _mdashVar.rows = rows;
+    el.classList.toggle('kpi-value-na', !n);
+    el.textContent = n ? mdashSigned(over - short) : 'N/A';
+    mdashSetSibSub(el, n ? 'Over ' + mdashPesoFmt(over) + ' · Short ' + mdashPesoFmt(short) + ' · ' + n.toLocaleString() + ' items counted' + (pending ? ' (not yet all approved)' : '') : 'No counted items yet');
   } catch (e) {
-    console.warn('[Dashboard] STD out-of-stock unavailable, using database numbers:', e.message);
-    animateValue(el, 0, s.out_of_stock_count || 0, 1000, false);
-    mdashSetSibSub(el, 'Zero on-hand items · as of now');
+    if (seq !== _mdashVar.seq) return;
+    console.warn('[Dashboard] Inventory variance unavailable:', e.message);
+    _mdashVar.rows = [];
+    el.textContent = '—'; mdashSetSibSub(el, 'Unavailable. Count data did not load');
   }
 }
 
-function mdashOosRows() {
-  var t = _mdashOos.tab, rows = t === 'STD' ? _mdashOos.std : t === 'PROJ' ? _mdashOos.proj : _mdashOos.std.concat(_mdashOos.proj);
-  var q = (_mdashOos.q || '').trim().toLowerCase();
-  if (q) rows = rows.filter(function(it) { return ((it.item_code || '') + ' ' + (it.description || '')).toLowerCase().indexOf(q) !== -1; });
-  return rows.slice().sort(function(a, b) { return String(a.item_code).localeCompare(String(b.item_code)); });
+function mdashShowVarInfo() {
+  var rows = _mdashVar.rows, max = 300;
+  var html = '<div class="to-note">Variance = physical count − expected system qty. Negative means short. Showing ' + Math.min(max, rows.length) + ' of ' + rows.length + ' items with variance, largest peso value first.</div>' +
+    '<div style="overflow-x:auto"><table class="table table-sm" style="font-size:.85rem;"><thead><tr><th>Item Code</th><th>Description</th><th class="text-end">System</th><th class="text-end">Counted</th><th class="text-end">Variance</th><th class="text-end">Value</th></tr></thead><tbody>' +
+    rows.slice(0, max).map(function(r) {
+      return '<tr><td>' + erpEsc(r.code) + '</td><td>' + erpEsc(r.desc) + '</td><td class="text-end">' + r.exp.toLocaleString() + '</td><td class="text-end">' + r.counted.toLocaleString() + '</td><td class="text-end">' + r.qty.toLocaleString() + '</td><td class="text-end">' + mdashSigned(r.val) + '</td></tr>';
+    }).join('') + '</tbody></table></div>';
+  mdashOpenInfoModal('mdashVarModal', 'Inventory Variance', 'bi-plus-slash-minus', html);
 }
 
-function mdashShowOosList(tab) {
-  _mdashOos.tab = tab || 'STD'; _mdashOos.q = '';
-  mdashOpenInfoModal('mdashOosModal', 'Out of Stock items', 'bi-x-circle-fill', '<div id="mdashOosBody"></div>');
-  mdashOosShell();
-}
-function mdashOosSetTab(t) { _mdashOos.tab = t; mdashOosShell(); }
-function mdashOosSearch(v) { _mdashOos.q = v; mdashOosTable(); }
-
-function mdashOosShell() {
-  var host = document.getElementById('mdashOosBody'); if (!host) return;
-  var n = { STD: _mdashOos.std.length, PROJ: _mdashOos.proj.length };
-  function tab(k, label, cnt) {
-    var on = _mdashOos.tab === k;
-    return '<button type="button" onclick="mdashOosSetTab(\'' + k + '\')" style="border:1px solid ' + (on ? '#1e3a5f' : '#cbd5e1') + ';background:' + (on ? '#1e3a5f' : '#fff') + ';color:' + (on ? '#fff' : '#334155') +
-      ';padding:5px 14px;border-radius:999px;font-weight:700;font-size:.8rem;cursor:pointer;">' + label + ' <span style="opacity:.75">' + cnt.toLocaleString() + '</span></button>';
+// STOCK AVAILABILITY RATE = STD items na may stock ÷ lahat ng STD items × 100
+async function mdashRenderAvailCard() {
+  var el = document.getElementById('mdashKpiAvail'); if (!el) return;
+  try {
+    await mdashLoadRepData();
+    var f = _mdash.filters || {}, total = 0, ok = 0;
+    (_mdashRep.items || []).forEach(function(it) {
+      if ((f.category && it.category !== f.category) || (f.location && it.location !== f.location) || (f.stockClass && it.stock_classification !== f.stockClass)) return;
+      if (erpItemClass(it.active_consumption_months) !== 'STD') return;
+      total++; if (Number(it.on_hand || 0) > 0) ok++;
+    });
+    el.textContent = total ? (ok / total * 100).toFixed(1) + '%' : 'N/A';
+    mdashSetSibSub(el, ok.toLocaleString() + ' of ' + total.toLocaleString() + ' STD items have stock · as of now');
+  } catch (e) {
+    console.warn('[Dashboard] Availability unavailable:', e.message);
+    el.textContent = '—'; mdashSetSibSub(el, 'Unavailable. Items did not load');
   }
-  host.innerHTML =
-    '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px;">' +
-      tab('STD', 'STD (standard)', n.STD) + tab('PROJ', 'PROJ (project)', n.PROJ) + tab('ALL', 'All', n.STD + n.PROJ) +
-      '<input type="text" class="form-control form-control-sm" style="max-width:240px;margin-left:auto;" placeholder="Search code or description..." value="' + erpEsc(_mdashOos.q) + '" oninput="mdashOosSearch(this.value)">' +
-      '<button type="button" class="btn btn-sm btn-outline-secondary" onclick="mdashOosExport()"><i class="bi bi-download"></i> CSV</button>' +
-    '</div>' +
-    '<div class="to-note" style="margin:0 0 8px;">STD = items with enough active months of usage (regular stock). PROJ = project stock, not replenished — hidden from the card.</div>' +
-    '<div id="mdashOosTable"></div>';
-  mdashOosTable();
-}
-
-function mdashOosTable() {
-  var host = document.getElementById('mdashOosTable'); if (!host) return;
-  var rows = mdashOosRows(), MAX = 300;
-  if (!rows.length) { host.innerHTML = '<div class="text-center text-muted py-4">No items.</div>'; return; }
-  var html = '<div style="max-height:55vh;overflow:auto;"><table class="table table-sm align-middle" style="font-size:.82rem;"><thead style="position:sticky;top:0;background:#f1f5f9;"><tr>' +
-    '<th>Item Code</th><th>Description</th><th>Category</th><th>Location</th><th>Class</th><th class="text-end">Buffer</th><th class="text-end">Unit Cost</th></tr></thead><tbody>';
-  rows.slice(0, MAX).forEach(function(it) {
-    var cls = erpItemClass(it.active_consumption_months);
-    html += '<tr><td><code>' + erpEsc(it.item_code) + '</code></td><td>' + erpEsc(it.description || '') + '</td><td>' + erpEsc(it.category || '') + '</td><td>' + erpEsc(it.location || '') + '</td>' +
-      '<td><span class="badge" style="background:' + (cls === 'STD' ? '#d1fae5;color:#065f46' : '#fef3c7;color:#92400e') + '">' + cls + '</span></td>' +
-      '<td class="text-end">' + (Number(it.buffer_stock) > 0 ? Number(it.buffer_stock).toLocaleString() : '—') + '</td><td class="text-end">' + mdashPesoFmt(Number(it.unit_cost || 0)) + '</td></tr>';
-  });
-  html += '</tbody></table></div><div class="to-note">Showing ' + Math.min(MAX, rows.length).toLocaleString() + ' of ' + rows.length.toLocaleString() + (rows.length > MAX ? ' — gamitin ang search o CSV para sa buong listahan' : '') + '</div>';
-  host.innerHTML = html;
-}
-
-function mdashOosExport() {
-  var rows = mdashOosRows(); if (!rows.length) return;
-  var csv = '\uFEFF' + ['Item Code', 'Description', 'Category', 'Location', 'Class', 'On-Hand', 'Buffer', 'Unit Cost', 'Unit'].map(_mdashCsvEsc).join(',') + '\n';
-  rows.forEach(function(it) {
-    csv += [it.item_code, it.description, it.category, it.location, erpItemClass(it.active_consumption_months), it.on_hand, it.buffer_stock, it.unit_cost, it.base_unit].map(_mdashCsvEsc).join(',') + '\n';
-  });
-  var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
-  a.download = 'Out_of_Stock_' + _mdashOos.tab + '_' + new Date().toISOString().slice(0, 10) + '.csv';
-  document.body.appendChild(a); a.click(); document.body.removeChild(a);
 }
 
 // ═══════════════════════════════════════════════════════════
-// BEGINNING INVENTORY (Nov 1, 2026 = closing ng October)
+// // BEGINNING INVENTORY (Nov 1, 2026 = closing ng October)
 // Beginning qty ng bawat item = On-Hand ngayon − (net ng lahat ng ledger movement mula Nov 1).
 // Halaga = qty × kasalukuyang unit cost. Click ang card para sa breakdown at bridge papuntang kasalukuyang inventory.
 // Palitan ang MDASH_BEG_DATE kung ibang buwan ang gusto.
@@ -1100,18 +1061,11 @@ function mdashCalcBeg() {
 
 async function mdashRenderBegCard() {
   var el = document.getElementById('mdashKpiBeg'); if (!el) return;
-  var dEl = document.getElementById('mdashBegDelta');
   try {
     await mdashLoadBegData();
     var c = _mdashBeg.calc = mdashCalcBeg();
-    animateValue(el, 0, c.begTotal, 1200, true);
-    mdashSetSibSub(el, 'As of ' + MDASH_BEG_LABEL + ' · closing of previous month');
-    if (dEl) {
-      var d = c.nowTotal - c.begTotal, pct = c.begTotal ? Math.abs(d / c.begTotal * 100) : 0;
-      dEl.className = 'mdash-kpi-delta ' + (d >= 0 ? 'up' : 'down');
-      dEl.textContent = (d >= 0 ? '▲ ' : '▼ ') + pct.toFixed(1) + '% to now';
-      dEl.style.display = '';
-    }
+    animateValue(el, 0, (c.begTotal + c.nowTotal) / 2, 1200, true);
+    mdashSetSibSub(el, '(' + MDASH_BEG_LABEL + ' ' + mdashPesoFmt(c.begTotal) + ' + now ' + mdashPesoFmt(c.nowTotal) + ') ÷ 2');
   } catch (e) {
     console.warn('[Dashboard] Beginning inventory unavailable:', e.message);
     el.textContent = '—'; mdashSetSibSub(el, 'Unavailable — ledger not loaded');
@@ -1120,13 +1074,14 @@ async function mdashRenderBegCard() {
 
 function mdashShowBegInfo() {
   var c = _mdashBeg.calc;
-  if (!c) { erpShowToast('Beginning inventory is still loading…', 'info'); return; }
+  if (!c) { erpShowToast('Average inventory is still loading…', 'info'); return; }
   var d = c.nowTotal - c.begTotal, b = c.bridge;
   var adjOther = b.ADJ + b.OTHER;
   function line(lbl, v, strong, col) {
     return '<tr' + (strong ? ' style="font-weight:800;background:#f1f5f9;"' : '') + '><td>' + lbl + '</td><td class="text-end"' + (col ? ' style="color:' + col + '"' : '') + '>' + (strong ? mdashPesoFmt(v) : mdashSigned(v)) + '</td></tr>';
   }
   var html =
+    '<div class="to-callout"><b>Average Inventory Value = (Beginning + Current) ÷ 2 = ' + mdashPesoFmt((c.begTotal + c.nowTotal) / 2) + '</b></div>' +
     '<div class="to-big">' +
       '<div><div class="l">Beginning · ' + MDASH_BEG_LABEL + '</div><div class="n">' + mdashPesoFmt(c.begTotal) + '</div><div class="to-note">' + c.nBeg.toLocaleString() + ' items with stock</div></div>' +
       '<div><div class="l">Inventory now</div><div class="n">' + mdashPesoFmt(c.nowTotal) + '</div><div class="to-note">as of now</div></div>' +
@@ -1140,7 +1095,7 @@ function mdashShowBegInfo() {
     '</tbody></table><div class="to-note">' + c.tx.toLocaleString() + ' ledger transactions since ' + MDASH_BEG_LABEL + '. Values use the current unit cost of each item, so a price update changes the figure.</div></div>' +
     '<div class="to-sec"><div id="mdashBegTabs"></div><div id="mdashBegList"></div></div>';
   _mdashBeg.tab = 'CAT'; _mdashBeg.q = '';
-  mdashOpenInfoModal('mdashBegModal', 'Beginning Inventory · ' + MDASH_BEG_LABEL, 'bi-archive-fill', html);
+  mdashOpenInfoModal('mdashBegModal', 'Average Inventory Value', 'bi-archive-fill', html);
   mdashBegRender();
 }
 function mdashBegTab(t) { _mdashBeg.tab = t; mdashBegRender(); }
@@ -1199,57 +1154,6 @@ function mdashBegExport() {
   document.body.appendChild(a); a.click(); document.body.removeChild(a);
 }
 
-async function mdashRenderReplenishCard(s) {
-  var elRep = document.getElementById('mdashKpiReplenish');
-  var elSub = document.getElementById('mdashKpiReplenishSub');
-  if (!elRep || !elSub) return;
-  try {
-    await mdashLoadRepData();
-    var c = mdashCalcRep({
-      category: _mdash.filters.category || null,
-      location: _mdash.filters.location || null,
-      stockClass: _mdash.filters.stockClass || null
-    });
-    animateValue(elRep, 0, c.std.value, 1200, true);
-    elSub.textContent = c.std.count + ' STD items below buffer · as of now';
-    elSub.title = c.proj.count + ' PROJ (project stock, fewer than ' + ERP_STD_MIN_MONTHS + ' active months) are not counted' +
-      ' — about ₱' + Math.round(c.proj.value).toLocaleString();
-    console.log('[Dashboard] Replenishment STD:', c.std.count, '/ PROJ excluded:', c.proj.count,
-      '| all-class value (computed): ₱' + Math.round(c.std.value + c.proj.value).toLocaleString(),
-      '| database value: ₱' + Math.round(Number(s.replenishment_value || 0)).toLocaleString());
-  } catch (e) {
-    console.warn('[Dashboard] STD replenishment unavailable, using database numbers:', e.message);
-    animateValue(elRep, 0, s.replenishment_value || 0, 1200, true);
-    elSub.textContent = (s.replenishment_count || 0) + ' items below buffer · as of now';
-  }
-}
-
-async function loadReplenishmentWidget() {
-  try {
-    await mdashLoadRepData();
-    var c = mdashCalcRep(null);                          // widget = lahat ng STD, hindi sumusunod sa filters sa taas
-    if (c.std.count === 0) {
-      document.getElementById('replenishmentWidget').style.display = 'none';
-      return;
-    }
-    document.getElementById('replenishmentTotal').textContent = c.std.count.toLocaleString();
-    document.getElementById('replenishmentCritical').textContent = c.std.critical + ' critical';
-    document.getElementById('replenishmentUrgent').textContent = c.std.urgent + ' urgent';
-    var note = document.getElementById('replenishmentNote');
-    if (note) note.textContent = c.proj.count ? c.proj.count + ' PROJ item' + (c.proj.count === 1 ? '' : 's') + ' not counted' : '';
-    document.getElementById('replenishmentWidget').style.display = 'block';
-  } catch(e) {
-    console.warn('[Replenishment Widget]', e.message);
-  }
-}
-
-// Call after dashboard loads
-setTimeout(loadReplenishmentWidget, 1500);
-
-console.log('✅ management-dashboard.js loaded');
-
-
-// ═══════════════════════════════════════════════════════════
 // TURNOVER RATIO — card + plain-English explainer
 // Bands are rules of thumb. Adjust with management to match company targets.
 // ═══════════════════════════════════════════════════════════
@@ -1374,7 +1278,7 @@ function mdashCoverSection() {
     'The Google Sheet and the item column look at <b>one item at a time</b>, so a cheap item with very little usage can show years of stock without affecting the total.</div>' +
     '<table class="table table-sm" style="font-size:.8rem;margin:8px 0 4px"><thead><tr><th>Stock cover (months)</th><th style="text-align:right">Items</th><th style="text-align:right">Value</th><th style="text-align:right">% of value</th></tr></thead><tbody>' + rows + '</tbody></table>' +
     '<div class="to-note">Items with more than 12 months of stock: <b>' + o.n.toLocaleString() + '</b> (' + peso(o.v) + ', ' + pc(o.v) + '% of value). Items with stock but no recorded usage: <b>' + nu.n.toLocaleString() + '</b> (' + peso(nu.v) + ', ' + pc(nu.v) + '% of value). ' +
-    'The typical (median) item has about <b>' + c.median.toFixed(1) + ' months</b> of stock. Months = On-Hand ÷ average monthly usage, the same as the “Inventory Ratio” column in the Google Sheet.</div></div>';
+    'The typical (median) item has about <b>' + c.median.toFixed(1) + ' months</b> of stock. Months = On-Hand ÷ average monthly usage, the same as the “Inventory Turnover (days)” column in the Google Sheet.</div></div>';
 }
 
 
@@ -1389,7 +1293,7 @@ function mdashTargetSection(f) {
   return html + '</div></div>';
 }
 
-// Mga variable na magagamit sa formula (Ratio Settings) para sa overall Turnover / Inventory Ratio
+// Mga variable na magagamit sa formula (Ratio Settings) para sa overall Turnover / Inventory Turnover (days)
 function mdashRatioVars(data) {
   data = data || _mdash.data;
   if (!data) return null;
@@ -1461,7 +1365,7 @@ function mdashRenderTurnoverCard(data) {
 
 // ═══════════════════════════════════════════════════════════
 // INVENTORY RATIO (days of stock on hand) — card + explainer
-// Days of stock = 365 ÷ Turnover Ratio = Inventory ÷ average daily usage
+// Days of stock = 365 ÷ Inventory Turnover Ratio = Inventory ÷ average daily usage
 // ═══════════════════════════════════════════════════════════
 function mdashRenderInvRatioCard(f) {
   var vEl = document.getElementById('mdashKpiInvRatio');
@@ -1533,7 +1437,7 @@ function mdashFormulaSection(kind, f) {
     usageMo: ['Average monthly usage value (Σ Ave/Mo × unit cost)', peso(v.usageMo)],
     days: ['Days in the selected period', String(v.days)],
     dpy: ['Days in a year (Ratio Settings)', String(v.dpy)],
-    turnover: ['Turnover Ratio (card on the left)', f.ratio.toFixed(2) + '×']
+    turnover: ['Inventory Turnover Ratio (card on the left)', f.ratio.toFixed(2) + '×']
   };
   var used = names.filter(function(n) { return new RegExp('\\b' + n + '\\b').test(expr); });
   var rows = used.map(function(n) { return '<tr><td>' + erpEsc(ERP_RATIO_NAMES[n] || n) + '</td><td>' + meaning[n][0] + '</td><td><b>' + meaning[n][1] + '</b></td></tr>'; }).join('');
@@ -1570,19 +1474,19 @@ function mdashShowInventoryRatioInfo() {
     '<div class="to-hero-t">' + (has
       ? 'In plain words: if we kept using stock at the usual pace and nothing new came in, what we have now would last about <b>' + Math.round(d) + ' days</b> (' + (d / 30.4).toFixed(1) + ' months). ' +
         'Status: <b>' + bi.b.label + '</b>. ' + bi.b.meaning
-      : 'Not enough issuance data in this period to compute the Inventory Ratio.') + '</div></div>';
+      : 'Not enough issuance data in this period to compute the Inventory Turnover (days).') + '</div></div>';
 
   if (f.preGoLive) html += '<div class="to-sec"><div class="to-callout" style="border-left-color:#f59e0b;background:#fffbeb">' + mdashGoLiveNote(f) + '</div></div>';
   html += mdashCardSummary('mdashInvRatioRef', 'Quick summary');
   html += mdashTargetSection(f);
   html += '<div class="to-sec"><h6>The idea in 20 seconds</h6><div class="to-analogy">' +
     'Think of the <b>fuel gauge</b> in a car. If the tank has <b>100 liters</b> and the car uses <b>2 liters a day</b>, the fuel lasts <b>50 days</b>.' +
-    '<ul><li>Our warehouse is the <b>tank</b></li><li>Our daily usage is the <b>fuel burned per day</b></li><li>Inventory Ratio is the <b>number of days before the tank is empty</b></li></ul>' +
+    '<ul><li>Our warehouse is the <b>tank</b></li><li>Our daily usage is the <b>fuel burned per day</b></li><li>Inventory Turnover (days) is the <b>number of days before the tank is empty</b></li></ul>' +
     '<b>Fewer days = stock moves fast. More days = stock sits in the warehouse and ties up cash.</b></div></div>';
 
   if (!erpRatioIsDefault('overall.invRatio')) html += mdashFormulaSection('inv', f); else
   html += '<div class="to-sec"><h6>How the number is worked out</h6><div class="to-steps">' +
-    '<div class="to-step"><div class="num">1</div><div><div class="tt">Start with the Turnover Ratio</div><div class="vv">' + (has ? f.ratio.toFixed(1) + '× per year' : '—') + '</div>' +
+    '<div class="to-step"><div class="num">1</div><div><div class="tt">Start with the Inventory Turnover Ratio</div><div class="vv">' + (has ? f.ratio.toFixed(1) + '× per year' : '—') + '</div>' +
     '<div class="dd">How many times a year our stock is used up and refilled (' + period + ', ' + f.days + '-day basis)</div></div></div>' +
     '<div class="to-step"><div class="num">2</div><div><div class="tt">Divide the days in a year by it</div><div class="vv">' + (has ? DPY + ' ÷ ' + f.ratio.toFixed(1) + ' = ' + Math.round(d) + ' days' : '—') + '</div>' +
     '<div class="dd">If stock is refilled ' + (has ? f.ratio.toFixed(1) : 'N') + ' times in ' + DPY + ' days, each "tankful" lasts ' + DPY + ' ÷ ' + (has ? f.ratio.toFixed(1) : 'N') + ' days</div></div></div>' +
@@ -1594,7 +1498,7 @@ function mdashShowInventoryRatioInfo() {
     '<span class="s4"></span><span class="s3"></span><span class="s2"></span><span class="s1"></span></div>' +
     '<div class="to-scale-lbl">' + scale.map(function(s) { return '<span class="' + (s.idx === bi.i ? 'cur' : '') + '">' + s.b.label + '<br>' + s.rng + '</span>'; }).join('') + '</div></div>';
 
-  html += '<div class="to-sec"><h6>Turnover and Inventory Ratio side by side</h6>' + mdashRefTable(bi.i, 'Turnover Ratio') +
+  html += '<div class="to-sec"><h6>Turnover and Inventory Turnover (days) side by side</h6>' + mdashRefTable(bi.i, 'Inventory Turnover Ratio') +
     '<div class="to-note">These ranges are general rules of thumb. Management can adjust them to match company targets.</div></div>';
 
   html += '<div class="to-sec"><h6>Is fewer days always better?</h6><div class="to-callout">' +
@@ -1604,15 +1508,15 @@ function mdashShowInventoryRatioInfo() {
 
   html += mdashReconcileSection(f);
   html += mdashCoverSection();
-  html += '<div class="to-sec"><h6>See it per item</h6>Stock Monitor and the Inventory Master table below have an <b>Inventory Ratio</b> column for every item. ' +
-    'Per item it is: <b>On-Hand ÷ average monthly usage</b>, shown in days (under 2 months), months or years. The months value is the same as the Inventory Ratio in the Google Sheet. Hover over a value to see the exact figures.</div>';
+  html += '<div class="to-sec"><h6>See it per item</h6>Stock Monitor and the Inventory Master table below have an <b>Inventory Turnover (days)</b> column for every item. ' +
+    'Per item it is: <b>On-Hand ÷ average monthly usage</b>, shown in days (under 2 months), months or years. The months value is the same as the Inventory Turnover (days) in the Google Sheet. Hover over a value to see the exact figures.</div>';
 
   html += '<div class="to-sec to-faq"><h6>Common questions</h6>' +
     '<details><summary>What does "No usage" mean in the item table?</summary><div>The item has stock, but no consumption has been recorded, so there is no usage rate to count days from. These are the first items to review.</div></details>' +
     '<details><summary>Why is the item column so much higher than this card?</summary><div>This card divides the <b>total peso value</b> of inventory by the <b>total peso value</b> of usage, so fast-moving, high-value items dominate. The item column is one item at a time, so slow, low-value items show long cover (even years) without moving the total. See the table above for how many items and how much value sit in each range.</div></details>' +
     '<details><summary>Which period is used?</summary><div>The period in the filter at the top (' + period + '), scaled to a full year.</div></details></div>';
 
-  mdashOpenInfoModal('invRatioInfoModal', 'Inventory Ratio: how many days of stock do we have?', 'bi-calendar3', html);
+  mdashOpenInfoModal('invRatioInfoModal', 'Inventory Turnover (days): how many days of stock do we have?', 'bi-calendar3', html);
 }
 window.mdashShowInventoryRatioInfo = mdashShowInventoryRatioInfo;
 
@@ -1655,7 +1559,7 @@ function mdashRefTable(curIdx, firstCol) {
     { i: 1, t: I.a + '× to ' + I.b + '×',  d: r0(I.d2) + ' to ' + r0(I.d3) + ' days (' + I.mo(I.d2) + ' to ' + I.mo(I.d3) + ' months)' },
     { i: 0, t: 'below ' + I.a + '×',       d: 'more than ' + r0(I.d3) + ' days (over ' + I.mo(I.d3) + ' months)' }
   ];
-  return '<table class="to-tbl"><thead><tr><th>' + (firstCol || 'Turnover Ratio') + '</th><th>Stock lasts about</th><th>Status</th></tr></thead><tbody>' +
+  return '<table class="to-tbl"><thead><tr><th>' + (firstCol || 'Inventory Turnover Ratio') + '</th><th>Stock lasts about</th><th>Status</th></tr></thead><tbody>' +
     rows.map(function(r) {
       var b = B[r.i];
       return '<tr class="' + (r.i === curIdx ? 'cur' : '') + '"><td>' + r.t + '</td><td>' + r.d + '</td>' +
@@ -1717,7 +1621,7 @@ function mdashShowTurnoverInfo() {
   }
 
   // ── Meaning table
-  html += '<div class="to-sec"><h6>What does the number mean?</h6>' + mdashRefTable(bi.i, 'Turnover Ratio') +
+  html += '<div class="to-sec"><h6>What does the number mean?</h6>' + mdashRefTable(bi.i, 'Inventory Turnover Ratio') +
     '<div class="to-note">These ranges are general rules of thumb. The right target depends on our products and supplier lead times, and management can adjust them.</div></div>';
 
   // ── What is pulling it down
@@ -1738,9 +1642,9 @@ function mdashShowTurnoverInfo() {
     '<details><summary>Is a low number always bad?</summary><div>Not always. Some items must stay in stock even if they are rarely used, such as spare parts or safety stock. But a low number is a good reason to review whether we really need that much.</div></details>' +
     '<details><summary>Why is the Turnover column in the item tables different from this card?</summary><div>This card uses the <b>total value issued</b> versus the <b>total inventory value</b>. The item columns use each item\'s <b>average monthly usage × 12 ÷ its current on-hand</b>. Both measure the same idea, but they will not add up exactly. The item column is best for comparing one item against another.</div></details>' +
     '<details><summary>Which period is used?</summary><div>The period in the filter at the top (' + period + '). The result is always scaled to a full year so different periods can be compared.</div></details>' +
-    '<details><summary>What is the difference with Inventory Ratio?</summary><div>Same information in a different form. Turnover says <b>how many times a year</b> stock is refilled. Inventory Ratio says <b>how many days</b> the stock will last.</div></details></div>';
+    '<details><summary>What is the difference with Inventory Turnover (days)?</summary><div>Same information in a different form. Turnover says <b>how many times a year</b> stock is refilled. Inventory Turnover (days) says <b>how many days</b> the stock will last.</div></details></div>';
 
-  mdashOpenInfoModal('turnoverInfoModal', 'Turnover Ratio: how fast does our inventory move?', 'bi-arrow-repeat', html);
+  mdashOpenInfoModal('turnoverInfoModal', 'Inventory Turnover Ratio: how fast does our inventory move?', 'bi-arrow-repeat', html);
 }
 window.mdashShowTurnoverInfo = mdashShowTurnoverInfo;
 

@@ -17,6 +17,7 @@
 .xd-find li{font-size:.84rem;line-height:1.4;color:#334155;padding-left:12px;border-left:3px solid var(--c,#94a3b8)}
 .xd-find li b{color:var(--ink)}
 .xd-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px}
+.xd-grid>.xd-card:only-child{grid-column:1/-1}
 .xd-grid.three{grid-template-columns:repeat(3,1fr)}
 .xd-cat{display:grid;grid-template-columns:200px 1fr;gap:16px;align-items:center}
 .xd-cv{position:relative;height:200px}

@@ -657,7 +657,7 @@
 <script defer src="notifications.js"></script>
    <script defer src="js/update.js"></script>
 <style>
-/* Turnover Ratio card */
+/* Inventory Turnover Ratio card */
 .mdash-to-card { cursor: pointer; position: relative; }
 .mdash-to-gear { position: absolute; right: 10px; bottom: 10px; width: 26px; height: 26px; border-radius: 50%; border: 1px solid #cbd5e1; background: #fff; color: #475569;
   display: flex; align-items: center; justify-content: center; font-size: .8rem; cursor: pointer; }
@@ -826,7 +826,7 @@
       <button class="mdash-refresh-btn" onclick="mdashRefresh()" title="Refresh data">
         <i class="bi bi-arrow-clockwise"></i> Refresh
       </button>
-      <button class="mdash-ratio-btn erp-ratio-btn" onclick="erpRatioOpenSettings()" title="Set the formula of Turnover Ratio and Inventory Ratio">
+      <button class="mdash-ratio-btn erp-ratio-btn" onclick="erpRatioOpenSettings()" title="Set the formula of Inventory Turnover Ratio and Inventory Turnover (days)">
         <i class="bi bi-sliders"></i> Ratio Settings
       </button>
       <button class="mdash-export-btn" onclick="mdashExportCSV()" title="Export to CSV">
@@ -873,10 +873,10 @@
       <div class="mdash-kpi-sub" id="mdashKpiAccuracySub">Last count verification</div>
     </div>
 
-    <!-- KPI 4: Turnover Ratio -->
+    <!-- KPI 4: Inventory Turnover Ratio -->
     <div class="mdash-kpi kpi-amber mdash-to-card" id="mdashTurnoverCard" onclick="mdashShowTurnoverInfo()" title="Click to see how this is computed">
       <div class="mdash-kpi-header">
-        <div class="mdash-kpi-label">Turnover Ratio</div>
+        <div class="mdash-kpi-label">Inventory Turnover Ratio</div>
         <div class="mdash-kpi-icon icon-amber"><i class="bi bi-arrow-repeat"></i></div>
       </div>
       <div class="mdash-kpi-value kpi-value-sm" id="mdashKpiTurnover">—</div>
@@ -887,10 +887,10 @@
       <span class="mdash-to-gear erp-ratio-gear" onclick="event.stopPropagation();erpRatioOpenSettings()" title="Ratio Settings — set the formula"><i class="bi bi-sliders"></i></span>
     </div>
 
-    <!-- KPI 4b: Inventory Ratio (days of stock) -->
+    <!-- KPI 4b: Inventory Turnover (days) (days of stock) -->
     <div class="mdash-kpi kpi-blue mdash-to-card" id="mdashInvRatioCard" onclick="mdashShowInventoryRatioInfo()" title="Click to see how this is computed">
       <div class="mdash-kpi-header">
-        <div class="mdash-kpi-label">Inventory Ratio</div>
+        <div class="mdash-kpi-label">Inventory Turnover (days)</div>
         <div class="mdash-kpi-icon icon-blue"><i class="bi bi-calendar3"></i></div>
       </div>
       <div class="mdash-kpi-value kpi-value-sm" id="mdashKpiInvRatio" data-unit="days">—</div>
@@ -921,67 +921,39 @@
       <div class="mdash-kpi-sub" id="mdashKpiMrifSub">Total issued value</div>
     </div>
 
-    <!-- KPI 7: For Replenishment -->
-    <div class="mdash-kpi kpi-amber">
+    <!-- KPI 7: Inventory Variance -->
+    <div class="mdash-kpi kpi-amber" id="mdashVarCard" onclick="mdashShowVarInfo()" style="cursor:pointer;" title="Click to see items with variance">
       <div class="mdash-kpi-header">
-        <div class="mdash-kpi-label">For Replenishment</div>
-        <div class="mdash-kpi-icon icon-amber"><i class="bi bi-exclamation-triangle-fill"></i></div>
+        <div class="mdash-kpi-label">Inventory Variance</div>
+        <div class="mdash-kpi-icon icon-amber"><i class="bi bi-plus-slash-minus"></i></div>
       </div>
-      <div class="mdash-kpi-value kpi-value-sm" id="mdashKpiReplenish">—</div>
-      <div class="mdash-kpi-sub" id="mdashKpiReplenishSub">Value to reorder</div>
+      <div class="mdash-kpi-value kpi-value-sm" id="mdashKpiVariance">—</div>
+      <div class="mdash-kpi-sub" id="mdashKpiVarianceSub">Physical count vs system</div>
     </div>
 
-    <!-- KPI 8: Out of Stock -->
-    <div class="mdash-kpi kpi-red" id="mdashOosCard" onclick="mdashShowOosList()" style="cursor:pointer;" title="Click to see the list (STD / PROJ)">
+    <!-- KPI 8: Stock Availability Rate -->
+    <div class="mdash-kpi kpi-green">
       <div class="mdash-kpi-header">
-        <div class="mdash-kpi-label">Out of Stock</div>
-        <div class="mdash-kpi-icon icon-red"><i class="bi bi-x-circle-fill"></i></div>
+        <div class="mdash-kpi-label">Stock Availability Rate</div>
+        <div class="mdash-kpi-icon icon-green"><i class="bi bi-check2-circle"></i></div>
       </div>
-      <div class="mdash-kpi-value kpi-value-sm" id="mdashKpiOutOfStock">—</div>
-      <div class="mdash-kpi-sub">STD items with zero stock</div>
+      <div class="mdash-kpi-value kpi-value-sm" id="mdashKpiAvail">—</div>
+      <div class="mdash-kpi-sub" id="mdashKpiAvailSub">STD items with stock</div>
     </div>
 
-    <!-- KPI 9: Beginning Inventory (Nov 1 = closing of October) -->
+    <!-- KPI 9: Average Inventory Value = (Beginning + Current) / 2 -->
     <div class="mdash-kpi kpi-navy" id="mdashBegCard" onclick="mdashShowBegInfo()" style="cursor:pointer;" title="Click to see the breakdown">
       <div class="mdash-kpi-header">
-        <div class="mdash-kpi-label">Beginning Inventory</div>
+        <div class="mdash-kpi-label">Average Inventory Value</div>
         <div class="mdash-kpi-icon icon-navy"><i class="bi bi-archive-fill"></i></div>
       </div>
       <div class="mdash-kpi-value kpi-value-sm" id="mdashKpiBeg">—</div>
-      <div class="mdash-kpi-sub">As of Nov 1, 2026 · closing of previous month</div>
-      <span class="mdash-kpi-delta" id="mdashBegDelta" style="display:none;"></span>
+      <div class="mdash-kpi-sub">(Beginning + Current) ÷ 2</div>
     </div>
 
   </div>
 
      <!-- ═══════════════════════════════════════════════════════════ -->
-  <!-- REPLENISHMENT ALERT WIDGET -->
-  <!-- ═══════════════════════════════════════════════════════════ -->
- <div class="mdash-kpi kpi-amber" id="replenishmentWidget" style="display:none; margin-bottom:20px; cursor:pointer; padding: 16px 20px; border-left: 4px solid #f59e0b;" onclick="window.location.href='replenishment.html'">
-    <div class="mdash-kpi-header">
-      <div class="mdash-kpi-label">
-        <i class="bi bi-cart-plus-fill me-1"></i>Replenishment Alert
-      </div>
-      <div class="mdash-kpi-icon icon-amber"><i class="bi bi-exclamation-triangle-fill"></i></div>
-    </div>
-    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
-      <div>
-        <div class="mdash-kpi-value kpi-value-sm" id="replenishmentTotal">0</div>
-        <div class="mdash-kpi-sub">STD items need reorder</div>
-        <div class="mdash-kpi-sub" id="replenishmentNote" style="font-size:.72rem;opacity:.8;"></div>
-      </div>
-      <div style="text-align:right;">
-        <div style="font-size:0.85rem;font-weight:700;color:#dc2626;" id="replenishmentCritical">0 critical</div>
-        <div style="font-size:0.85rem;font-weight:600;color:#d97706;" id="replenishmentUrgent">0 urgent</div>
-        <div style="margin-top:6px;">
-          <button class="erp-btn-primary btn-sm">
-            <i class="bi bi-arrow-right-circle me-1"></i>View Full List
-          </button>
-        </div>
-      </div>
-    </div>
-  </div>
-
   <div class="xd" id="xdRoot"><div class="xd-card"><div class="mdash-spinner"></div></div></div>
 
   <!-- Monthly Issued vs Received (read-only trend: item-trend.js) -->
@@ -1016,8 +988,8 @@
             <th style="width:9%;text-align:right;" title="Total On-Hand Cost">On-Hand Cost</th>
             <th style="width:9%;text-align:right;color:#059669;" title="Available Cost = (On-Hand − SOF Allocated) × Unit Cost">Available Cost</th>
             <th style="width:9%;text-align:right;color:#d97706;" title="Allocated Cost = SOF Allocated × Unit Cost (capped at On-Hand)">Allocated Cost</th>
-            <th style="width:7%;text-align:center;" title="Turnover Ratio per item (times per year) = (Ave monthly consumption × 12) ÷ On-Hand. Higher = moves faster. Hover a value for days of stock.">Turnover</th>
-            <th style="width:7%;text-align:center;" title="Inventory Ratio = stock cover: how long the current On-Hand lasts at average monthly usage. Shown in days (under 2 months), months or years. Months match the &quot;Inventory Ratio&quot; column of the Google Sheet. Hover a value for details.">Inventory Ratio</th>
+            <th style="width:7%;text-align:center;" title="Inventory Turnover Ratio per item (times per year) = (Ave monthly consumption × 12) ÷ On-Hand. Higher = moves faster. Hover a value for days of stock.">Turnover</th>
+            <th style="width:7%;text-align:center;" title="Inventory Turnover (days) = stock cover: how long the current On-Hand lasts at average monthly usage. Shown in days (under 2 months), months or years. Months match the &quot;Inventory Turnover (days)&quot; column of the Google Sheet. Hover a value for details.">Inventory Turnover (days)</th>
             <th style="width:6%;text-align:center;">ABC</th>
             <th style="width:8%;text-align:center;">Movement</th>
             <th style="width:6%;text-align:center;">Status</th>

@@ -1,5 +1,5 @@
 // ============================================================
-// GEMCOR ERP — Ratio Settings (Turnover Ratio & Inventory Ratio)  · v2 (simple mode)
+// GEMCOR ERP — Ratio Settings (Inventory Turnover Ratio & Inventory Turnover (days))  · v2 (simple mode)
 // Pumili lang sa dropdowns — walang kailangang i-type na formula. May "In words" sa bawat isa
 // para malinaw sa lahat ng user. Ang pag-type ng sariling formula ay nasa "Advanced".
 //
@@ -37,8 +37,8 @@
       { id: 'custom', label: 'My own formula… (Advanced)' }
     ],
     'overall.invRatio': [
-      { id: 'p1', label: 'Days in a year ÷ Turnover Ratio (recommended)', expr: 'dpy / turnover',
-        say: 'How many days one “turn” of the inventory takes. Follows the Turnover Ratio above.' },
+      { id: 'p1', label: 'Days in a year ÷ Inventory Turnover Ratio (recommended)', expr: 'dpy / turnover',
+        say: 'How many days one “turn” of the inventory takes. Follows the Inventory Turnover Ratio above.' },
       { id: 'p2', label: 'Inventory ÷ average daily stock-out', expr: 'inv / (stockOut / days)',
         say: 'How many days the current inventory would last at the stock-out pace of the selected period.' },
       { id: 'p3', label: 'Inventory ÷ average daily usage (from item averages)', expr: 'inv / (usageMo * 12 / dpy)',
@@ -53,8 +53,8 @@
       { id: 'custom', label: 'My own formula… (Advanced)' }
     ],
     'item.invRatio': [
-      { id: 'p1', label: 'Days in a year ÷ Turnover Ratio (recommended)', expr: 'dpy / turnover',
-        say: 'Days of stock on hand, based on the item’s Turnover Ratio.' },
+      { id: 'p1', label: 'Days in a year ÷ Inventory Turnover Ratio (recommended)', expr: 'dpy / turnover',
+        say: 'Days of stock on hand, based on the item’s Inventory Turnover Ratio.' },
       { id: 'p2', label: 'On-Hand ÷ average daily usage', expr: 'onHand / (aveMo * 12 / dpy)',
         say: 'How many days the current On-Hand lasts at the item’s average daily usage.' },
       { id: 'custom', label: 'My own formula… (Advanced)' }
@@ -170,16 +170,16 @@
         '<div class="rs-note" id="rsStateNote"></div>' +
 
         (dash ? '<div class="rs-prev">' +
-          '<div class="rs-card"><div class="l">Turnover Ratio · with these settings</div><div class="n" id="rsPvT">—</div><div class="w" id="rsPvTw"></div><span class="st" id="rsPvSt"></span></div>' +
-          '<div class="rs-card"><div class="l">Inventory Ratio · with these settings</div><div class="n" id="rsPvD">—</div><div class="w" id="rsPvDw"></div></div></div>' : '') +
+          '<div class="rs-card"><div class="l">Inventory Turnover Ratio · with these settings</div><div class="n" id="rsPvT">—</div><div class="w" id="rsPvTw"></div><span class="st" id="rsPvSt"></span></div>' +
+          '<div class="rs-card"><div class="l">Inventory Turnover (days) · with these settings</div><div class="n" id="rsPvD">—</div><div class="w" id="rsPvDw"></div></div></div>' : '') +
 
         (dash ? '<div class="rs-sec"><h6><i class="bi bi-speedometer2 me-1"></i>Dashboard cards</h6>' +
           '<div class="rs-sub">Pick how each number is computed. The box below each choice explains it in plain words.</div>' +
-          pickBlock('overall.turnover', 'Turnover Ratio', 'How many times per year the inventory is used up and replaced.') +
-          pickBlock('overall.invRatio', 'Inventory Ratio', 'How long the current stock would last.') +
-          '<div class="d-flex align-items-center gap-2"><label class="small fw-bold mb-0">Show Inventory Ratio in</label>' +
+          pickBlock('overall.turnover', 'Inventory Turnover Ratio', 'How many times per year the inventory is used up and replaced.') +
+          pickBlock('overall.invRatio', 'Inventory Turnover (days)', 'How long the current stock would last.') +
+          '<div class="d-flex align-items-center gap-2"><label class="small fw-bold mb-0">Show Inventory Turnover (days) in</label>' +
           '<select class="form-select form-select-sm" style="width:auto" id="rsUnit"><option value="days">days</option><option value="months">months</option></select></div></div>'
-          : '<div class="rs-note" style="color:#1e40af;background:#eff6ff;border-color:#bfdbfe;"><i class="bi bi-info-circle me-1"></i>The formulas of the <b>Turnover / Inventory Ratio cards</b> are set on the <b>Management Dashboard</b>. Here you can change the per-item columns, days in a year, and status colors.</div>') +
+          : '<div class="rs-note" style="color:#1e40af;background:#eff6ff;border-color:#bfdbfe;"><i class="bi bi-info-circle me-1"></i>The formulas of the <b>Turnover / Inventory Turnover (days) cards</b> are set on the <b>Management Dashboard</b>. Here you can change the per-item columns, days in a year, and status colors.</div>') +
 
         '<div class="rs-sec"><h6><i class="bi bi-calendar3 me-1"></i>Days in a year</h6>' +
           '<div class="rs-sub">Used whenever a ratio is converted between “per year” and “days”. If unsure, keep 365.</div>' +
@@ -195,7 +195,7 @@
           '</div><div class="rs-err mt-1" id="rsErrTargets"></div></div>' +
 
         '<div class="rs-sec"><h6><i class="bi bi-traffic-light me-1"></i>Status colors</h6>' +
-          '<div class="rs-sub">Based on the Turnover Ratio (times per year). The “days of stock” ranges in the info windows follow these automatically.</div>' +
+          '<div class="rs-sub">Based on the Inventory Turnover Ratio (times per year). The “days of stock” ranges in the info windows follow these automatically.</div>' +
           '<div class="rs-bands">' +
             '<div class="rs-band" style="background:#fee2e2;color:#b91c1c;border-color:#fecaca"><label>VERY SLOW — below</label><input type="number" step="0.1" min="0" class="form-control form-control-sm" id="rsB0"><div class="ex" id="rsBx0"></div></div>' +
             '<div class="rs-band" style="background:#fef3c7;color:#b45309;border-color:#fde68a"><label>SLOW — below</label><input type="number" step="0.1" min="0" class="form-control form-control-sm" id="rsB1"><div class="ex" id="rsBx1"></div></div>' +
@@ -204,18 +204,18 @@
           '<div class="rs-sub mb-0" id="rsBandFast"></div></div>' +
 
         '<details class="rs-sec" id="rsItemSec"><summary><i class="bi bi-table me-1"></i>Per-item columns (Stock Monitor &amp; item tables)</summary>' +
-          '<div class="rs-sub mt-2">Applies to the Turnover and Inventory Ratio column of every item. “No usage” and “Out of stock” are always handled separately.</div>' +
-          pickBlock('item.turnover', 'Item Turnover Ratio', '') +
-          pickBlock('item.invRatio', 'Item Inventory Ratio (days of stock)', '') +
+          '<div class="rs-sub mt-2">Applies to the Turnover and Inventory Turnover (days) column of every item. “No usage” and “Out of stock” are always handled separately.</div>' +
+          pickBlock('item.turnover', 'Item Inventory Turnover Ratio', '') +
+          pickBlock('item.invRatio', 'Item Inventory Turnover (days) (days of stock)', '') +
           '<div class="d-flex flex-wrap align-items-end gap-2"><div><label class="small fw-bold">Try it: On-Hand</label><input type="number" class="form-control form-control-sm" id="rsTestOn" value="100" style="width:110px"></div>' +
           '<div><label class="small fw-bold">Average usage / month</label><input type="number" class="form-control form-control-sm" id="rsTestAve" value="20" style="width:130px"></div>' +
-          '<div class="small pb-1">→ Turnover <b id="rsTestT">—</b> · Inventory Ratio <b id="rsTestD">—</b></div></div>' +
+          '<div class="small pb-1">→ Turnover <b id="rsTestT">—</b> · Inventory Turnover (days) <b id="rsTestD">—</b></div></div>' +
         '</details>' +
 
         '<details class="rs-sec" id="rsAdv"><summary><i class="bi bi-code-slash me-1"></i>Advanced — write my own formula</summary>' +
           '<div class="rs-sub mt-2">Optional. Click the blocks below to build a formula, or type it. Pick “My own formula…” in the dropdowns above to come here. The plain-words explanation updates as you build.</div>' +
-          (dash ? advBlock('overall.turnover', 'Turnover Ratio formula') + advBlock('overall.invRatio', 'Inventory Ratio formula') : '') +
-          advBlock('item.turnover', 'Item Turnover Ratio formula') + advBlock('item.invRatio', 'Item Inventory Ratio formula') +
+          (dash ? advBlock('overall.turnover', 'Inventory Turnover Ratio formula') + advBlock('overall.invRatio', 'Inventory Turnover (days) formula') : '') +
+          advBlock('item.turnover', 'Item Inventory Turnover Ratio formula') + advBlock('item.invRatio', 'Item Inventory Turnover (days) formula') +
         '</details>' +
       '</div>' +
       '<div class="modal-footer" style="justify-content:space-between;">' +
@@ -427,12 +427,12 @@
     var S = erpRatioGet();
     document.querySelectorAll('th').forEach(function (th) {
       var txt = (th.textContent || '').trim();
-      var isT = /^Turnover\b/i.test(txt), isI = /^Inventory Ratio\b/i.test(txt);
+      var isT = /^Turnover\b/i.test(txt), isI = /^Inventory Turnover (days)\b/i.test(txt);
       if (!isT && !isI) return;
       if (th.dataset.origTitle === undefined) th.dataset.origTitle = th.getAttribute('title') || '';
       var isDef = erpRatioIsDefault(isT ? 'item.turnover' : 'item.invRatio');
       if (isDef) { if (th.dataset.origTitle) th.setAttribute('title', th.dataset.origTitle); return; }
-      th.setAttribute('title', (isT ? 'Turnover Ratio per item = ' : 'Inventory Ratio per item (days) = ') +
+      th.setAttribute('title', (isT ? 'Inventory Turnover Ratio per item = ' : 'Inventory Turnover (days) per item (days) = ') +
         erpRatioWords(isT ? S.item.turnover : S.item.invRatio) + '   [Days in a year = ' + S.dpy + ']');
     });
   }
