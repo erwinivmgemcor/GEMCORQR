@@ -925,7 +925,7 @@ async function mdashRenderVarCard() {
     await mdashLoadRepData();
     var since = new Date(Date.now() - 90 * 86400000).toISOString();
     var sessions = await erpFetchAll('erp_inventory_counts',
-      'select=id,count_no,status&status=in.(IN_PROGRESS,PENDING_REVIEW,APPROVED)&created_at=gte.' + encodeURIComponent(since) + '&order=created_at.asc') || [];
+      'select=id,count_no,status&status=in.(APPROVED)&created_at=gte.' + encodeURIComponent(since) + '&order=created_at.asc') || [];
     var lines = sessions.length ? await erpFetchAll('erp_inventory_count_items',
       'select=id,count_id,item_code,counted_qty,system_qty,expected_qty,counted_at&counted_at=not.is.null&count_id=in.(' +
       sessions.map(function(x) { return x.id; }).join(',') + ')&order=counted_at.asc,id.asc') : [];
@@ -958,7 +958,7 @@ async function mdashRenderVarCard() {
     _mdashVar.rows = rows;
     el.classList.toggle('kpi-value-na', !n);
     el.textContent = n ? mdashSigned(over - short) : 'N/A';
-    mdashSetSibSub(el, n ? 'Over ' + mdashPesoFmt(over) + ' · Short ' + mdashPesoFmt(short) + ' · ' + n.toLocaleString() + ' items counted' + (pending ? ' (not yet all approved)' : '') : 'No counted items yet');
+    mdashSetSibSub(el, n ? 'Over ' + mdashPesoFmt(over) + ' · Short ' + mdashPesoFmt(short) + ' · ' + n.toLocaleString() + ' items counted' + (pending ? ' (not yet all approved)' : '') : 'No approved count yet');
   } catch (e) {
     if (seq !== _mdashVar.seq) return;
     console.warn('[Dashboard] Inventory variance unavailable:', e.message);
