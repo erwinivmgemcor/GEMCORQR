@@ -600,6 +600,7 @@ function allRequestsRenderNow() {
         '<button class="erp-action-btn primary" onclick="viewRequestDetails(\'' + safeDoc + '\', \'' + typeUpper + '\')" title="View Details">' +
           '<i class="bi bi-eye"></i>' +
         '</button> ' +
+        (typeUpper === 'MRIF' && (statusUpper === 'PARTIAL' || statusUpper === 'COMPLETED') ? '<a class="erp-action-btn" style="color:#15803d" href="mrif-claim.html?doc=' + encodeURIComponent(d.doc_no) + '" title="Receive / pirma ng tatanggap"><i class="bi bi-pen"></i></a> ' : '') +
         '<button class="erp-action-btn" onclick="discussDocument(\'' + safeDoc + '\', \'' + typeUpper + '\')" title="Discuss">' +
           '<i class="bi bi-chat-dots"></i>' +
         '</button>' +
