@@ -577,7 +577,7 @@ function allRequestsRenderNow() {
     var canCancelDoc = statusUpper === 'PENDING' && (
       (typeUpper === 'MRIF' && typeof window.mrifCanCancel === 'function' && window.mrifCanCancel()) ||
       (typeUpper === 'MRS'  && typeof window.mrsCanCancel  === 'function' && window.mrsCanCancel()));
-    var canCancelIssuedDoc = typeUpper === 'MRIF' && (statusUpper === 'PENDING' || statusUpper === 'PARTIAL' || statusUpper === 'COMPLETED') && typeof window.mrifCanCancelIssued === 'function' && window.mrifCanCancelIssued();
+    var canCancelIssuedDoc = typeUpper === 'MRIF' && (statusUpper === 'PARTIAL' || statusUpper === 'COMPLETED') && typeof window.mrifCanCancelIssued === 'function' && window.mrifCanCancelIssued();
     var canEditDoc = (localStorage.getItem('ivm_userRole') === 'warehouse') && (statusUpper === 'PENDING' || statusUpper === 'PARTIAL' || (statusUpper === 'COMPLETED' && typeUpper === 'MRIF'));
     
     html += '<tr' + (arIsMine(d.doc_no) ? ' class="ar-mine"' : '') + '>' +
@@ -600,7 +600,7 @@ function allRequestsRenderNow() {
         '<button class="erp-action-btn primary" onclick="viewRequestDetails(\'' + safeDoc + '\', \'' + typeUpper + '\')" title="View Details">' +
           '<i class="bi bi-eye"></i>' +
         '</button> ' +
-        (typeUpper === 'MRIF' && (statusUpper === 'PARTIAL' || statusUpper === 'COMPLETED') ? '<a class="erp-action-btn" style="color:#15803d" href="mrif-claim.html?doc=' + encodeURIComponent(d.doc_no) + '" title="Receive / pirma ng tatanggap"><i class="bi bi-pen"></i></a> ' : '') +
+        (typeUpper === 'MRIF' && (statusUpper === 'PENDING' || statusUpper === 'PARTIAL' || statusUpper === 'COMPLETED') ? '<a class="erp-action-btn" style="color:#15803d" href="mrif-claim.html?doc=' + encodeURIComponent(d.doc_no) + '" title="Receive / pirma ng tatanggap"><i class="bi bi-pen"></i></a> ' : '') +
         '<button class="erp-action-btn" onclick="discussDocument(\'' + safeDoc + '\', \'' + typeUpper + '\')" title="Discuss">' +
           '<i class="bi bi-chat-dots"></i>' +
         '</button>' +
