@@ -577,7 +577,7 @@ function allRequestsRenderNow() {
     var canCancelDoc = statusUpper === 'PENDING' && (
       (typeUpper === 'MRIF' && typeof window.mrifCanCancel === 'function' && window.mrifCanCancel()) ||
       (typeUpper === 'MRS'  && typeof window.mrsCanCancel  === 'function' && window.mrsCanCancel()));
-    var canCancelIssuedDoc = typeUpper === 'MRIF' && (statusUpper === 'PARTIAL' || statusUpper === 'COMPLETED') && typeof window.mrifCanCancelIssued === 'function' && window.mrifCanCancelIssued();
+    var canCancelIssuedDoc = typeUpper === 'MRIF' && (statusUpper === 'PENDING' || statusUpper === 'PARTIAL' || statusUpper === 'COMPLETED') && typeof window.mrifCanCancelIssued === 'function' && window.mrifCanCancelIssued();
     var canEditDoc = (localStorage.getItem('ivm_userRole') === 'warehouse') && (statusUpper === 'PENDING' || statusUpper === 'PARTIAL' || (statusUpper === 'COMPLETED' && typeUpper === 'MRIF'));
     
     html += '<tr' + (arIsMine(d.doc_no) ? ' class="ar-mine"' : '') + '>' +
