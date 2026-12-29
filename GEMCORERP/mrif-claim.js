@@ -4,7 +4,7 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
   function show(id) { ['login', 'claim', 'done'].forEach(function (x) { $(x).hidden = x !== id; }); }
   function clearPad() { ctx.clearRect(0, 0, pad.width, pad.height); signed = false; }
-  function reset() { $('pinbox').hidden = true; ['doc', 'emp', 'pin', 'new1', 'new2'].forEach(function (i) { $(i).value = ''; }); $('items').innerHTML = ''; $('agree').checked = false; items = []; clearPad(); show('login'); }
+  function reset() { $('pinbox').hidden = true; ['doc', 'emp', 'pin', 'new1', 'new2'].forEach(function (i) { $(i).value = ''; }); $('items').innerHTML = ''; $('agree').checked = false; items = []; clearPad(); show('login'); loadList(); }
   function touch() { clearTimeout(idle); idle = setTimeout(reset, 120000); }  // auto reset: 2 minutes na walang galaw
   ['pointerdown', 'input'].forEach(function (e) { document.addEventListener(e, touch); });
 
@@ -40,6 +40,29 @@
       $('pinbox').hidden = false; alert('Change your default PIN first.');
     }
   }
+
+  var pending = [];
+  function drawList() {
+    var q = $('doc').value.trim().toUpperCase();
+    var exact = pending.some(function (p) { return p.doc_no.toUpperCase() === q; });
+    var rows = pending.filter(function (p) { return exact || (p.doc_no + ' ' + p.requestor + ' ' + p.department).toUpperCase().indexOf(q) > -1; });
+    $('list').innerHTML = rows.map(function (p) {
+      var on = p.doc_no.toUpperCase() === q;
+      return '<button data-doc="' + esc(p.doc_no) + '" style="display:block;width:100%;text-align:left;border:2px solid ' + (on ? '#1e3a8a' : '#d1d5db') + ';background:' + (on ? '#dbeafe' : '#fff') + ';color:#111827;padding:10px 14px"><b>' +
+        esc(p.doc_no) + '</b><br><small>' + esc(p.requestor) + ' · ' + esc(p.department) + ' · ' + p.items + ' item(s) to receive</small></button>';
+    }).join('') || '<small>No MRIF waiting for pickup.</small>';
+  }
+  async function loadList() {
+    try {
+      var res = await fetch(erpUrl('rpc/erp_mrif_pending'), { method: 'POST', headers: erpHeaders(), body: '{}' });
+      if (!res.ok) throw new Error(res.status);
+      pending = await res.json(); drawList();
+    } catch (e) { $('list').innerHTML = '<small>List did not load. Type the MRIF number.</small>'; }
+  }
+  $('list').onclick = function (e) { var b = e.target.closest('[data-doc]'); if (b) { $('doc').value = b.dataset.doc; drawList(); $('emp').focus(); } };
+  $('doc').oninput = drawList;
+  $('doc').value = new URLSearchParams(location.search).get('doc') || '';
+  loadList();
 
   $('open').onclick = open;
   $('chg').onclick = function () { $('pinbox').hidden = false; };
