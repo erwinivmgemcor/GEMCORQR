@@ -4,7 +4,7 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
   function show(id) { ['login', 'claim', 'done'].forEach(function (x) { $(x).hidden = x !== id; }); }
   function clearPad() { ctx.clearRect(0, 0, pad.width, pad.height); signed = false; }
-  function reset() { ['doc', 'emp', 'pin'].forEach(function (i) { $(i).value = ''; }); $('items').innerHTML = ''; $('agree').checked = false; items = []; clearPad(); show('login'); }
+  function reset() { $('pinbox').hidden = true; ['doc', 'emp', 'pin', 'new1', 'new2'].forEach(function (i) { $(i).value = ''; }); $('items').innerHTML = ''; $('agree').checked = false; items = []; clearPad(); show('login'); }
   function touch() { clearTimeout(idle); idle = setTimeout(reset, 120000); }  // auto reset: 2 minutes na walang galaw
   ['pointerdown', 'input'].forEach(function (e) { document.addEventListener(e, touch); });
 
@@ -35,10 +35,23 @@
           (left > 0 ? '<br><input type="number" id="q' + i + '" min="0" max="' + left + '" step="any" value="' + left + '"> <input type="text" id="r' + i + '" placeholder="Remarks">' : '') + '</div>';
       }).join('') || '<p>No processed items yet.</p>';
       show('claim');
-    } catch (e) { alert(e.message); }
+    } catch (e) {
+      if (e.message !== 'CHANGE_PIN') return alert(e.message);
+      $('pinbox').hidden = false; alert('Change your default PIN first.');
+    }
   }
 
   $('open').onclick = open;
+  $('chg').onclick = function () { $('pinbox').hidden = false; };
+  $('save').onclick = async function () {
+    if ($('new1').value !== $('new2').value) return alert('New PINs do not match.');
+    try {
+      var res = await fetch(erpUrl('rpc/erp_mrif_change_pin'), { method: 'POST', headers: erpHeaders(), body: JSON.stringify({ p_emp: $('emp').value, p_pin: $('pin').value, p_new: $('new1').value }) });
+      var d = await res.json();
+      if (!res.ok || d.error) throw new Error(d.error || d.message);
+      $('pin').value = $('new1').value = $('new2').value = ''; $('pinbox').hidden = true; alert('PIN changed. Enter your new PIN.');
+    } catch (e) { alert(e.message); }
+  };
   $('clear').onclick = clearPad;
   $('cancel').onclick = $('next').onclick = reset;
   $('send').onclick = async function () {
