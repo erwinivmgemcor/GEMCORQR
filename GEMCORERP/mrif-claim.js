@@ -27,13 +27,13 @@
       items = d.items; req = crypto.randomUUID(); clearPad(); $('agree').checked = false;
       $('title').textContent = d.doc_no + ' · Warehouse: ' + d.status + ' · Receiver: ' + d.name;
       $('items').innerHTML = items.map(function (it, i) {
-        var left = Number(it.issued) - Number(it.received);
+        var left = Math.max(0, Number(it.max) - Number(it.received));
         var state = left <= 0 ? 'RECEIVED' : Number(it.received) > 0 ? 'PARTIALLY RECEIVED' : 'AWAITING PICKUP';
         return '<div class="row">' + (left > 0 ? '<input type="checkbox" id="c' + i + '"> ' : '') +
           '<b>' + esc(it.code) + '</b> ' + esc(it.desc) + '<br><small>Requested ' + esc(it.requested) + ' · Issued ' + esc(it.issued) +
-          ' · Received ' + esc(it.received) + ' · Unclaimed ' + left + ' ' + esc(it.unit) + ' · ' + state + '</small>' +
+          ' · Signed ' + esc(it.received) + ' · Remaining ' + left + ' ' + esc(it.unit) + ' · ' + state + '</small>' +
           (left > 0 ? '<br><input type="number" id="q' + i + '" min="0" max="' + left + '" step="any" value="' + left + '"> <input type="text" id="r' + i + '" placeholder="Remarks">' : '') + '</div>';
-      }).join('') || '<p>No processed items yet.</p>';
+      }).join('') || '<p>No items to receive.</p>';
       show('claim');
     } catch (e) {
       if (e.message !== 'CHANGE_PIN') return alert(e.message);
