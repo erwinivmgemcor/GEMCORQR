@@ -1,0 +1,22 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MRIF Receiving</title><style>
+body{font:18px system-ui;margin:0;padding:16px;background:#eef1f6;color:#111827}
+.box{background:#fff;border-radius:14px;padding:18px;max-width:900px;margin:0 auto 14px}
+input,button{font:inherit;min-height:52px;border-radius:10px;border:1px solid #9ca3af;padding:0 14px;box-sizing:border-box}
+input[type=text],input[type=password]{width:100%;margin:6px 0}
+input[type=checkbox]{width:30px;min-height:30px;vertical-align:middle}
+button{background:#1e3a8a;color:#fff;border:0;margin-top:8px}button:disabled{opacity:.4}
+.row{border-top:1px solid #e5e7eb;padding:12px 0}
+canvas{width:100%;height:220px;border:2px dashed #6b7280;border-radius:10px;touch-action:none}
+</style></head><body>
+<div class="box" id="login"><h2>MRIF Receiving</h2>
+<input type="text" id="doc" placeholder="MRIF number (type or scan)" autocomplete="off">
+<input type="text" id="emp" placeholder="Employee ID" autocomplete="off">
+<input type="password" id="pin" placeholder="6-digit PIN" inputmode="numeric" maxlength="6" autocomplete="new-password">
+<button id="open">View items</button></div>
+<div class="box" id="claim" hidden><h2 id="title"></h2><div id="items"></div>
+<p>Signature of actual receiver</p><canvas id="pad" width="900" height="220"></canvas><button id="clear">Clear signature</button>
+<p><label><input type="checkbox" id="agree"> I physically received the checked materials and quantities.</label></p>
+<button id="send">CONFIRM RECEIPT</button> <button id="cancel">Cancel</button></div>
+<div class="box" id="done" hidden><h2>✅ Receipt saved</h2><p id="ref"></p><button id="next">Next receiver</button></div>
+<script src="erp-config.js"></script><script src="mrif-claim.js"></script></body></html>
