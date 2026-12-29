@@ -1,0 +1,55 @@
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var pad = $('pad'), ctx = pad.getContext('2d'), drawing = false, signed = false, req, idle, items = [];
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+  function show(id) { ['login', 'claim', 'done'].forEach(function (x) { $(x).hidden = x !== id; }); }
+  function clearPad() { ctx.clearRect(0, 0, pad.width, pad.height); signed = false; }
+  function reset() { ['doc', 'emp', 'pin'].forEach(function (i) { $(i).value = ''; }); $('items').innerHTML = ''; $('agree').checked = false; items = []; clearPad(); show('login'); }
+  function touch() { clearTimeout(idle); idle = setTimeout(reset, 120000); }  // auto reset: 2 minutes na walang galaw
+  ['pointerdown', 'input'].forEach(function (e) { document.addEventListener(e, touch); });
+
+  function point(e) { var r = pad.getBoundingClientRect(); return [(e.clientX - r.left) * pad.width / r.width, (e.clientY - r.top) * pad.height / r.height]; }
+  pad.onpointerdown = function (e) { drawing = true; pad.setPointerCapture(e.pointerId); ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo.apply(ctx, point(e)); };
+  pad.onpointermove = function (e) { if (!drawing) return; ctx.lineTo.apply(ctx, point(e)); ctx.stroke(); signed = true; };
+  pad.onpointerup = pad.onpointercancel = function () { drawing = false; };
+
+  async function call(extra) {
+    var body = Object.assign({ p_emp: $('emp').value, p_pin: $('pin').value, p_doc: $('doc').value }, extra);
+    var res = await fetch(erpUrl('rpc/erp_mrif_claim'), { method: 'POST', headers: erpHeaders(), body: JSON.stringify(body) });
+    var data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || data.message || 'Request failed');
+    return data;
+  }
+
+  async function open() {
+    try {
+      var d = await call();
+      items = d.items; req = crypto.randomUUID(); clearPad(); $('agree').checked = false;
+      $('title').textContent = d.doc_no + ' · Warehouse: ' + d.status + ' · Receiver: ' + d.name;
+      $('items').innerHTML = items.map(function (it, i) {
+        var left = Number(it.issued) - Number(it.received);
+        var state = left <= 0 ? 'RECEIVED' : Number(it.received) > 0 ? 'PARTIALLY RECEIVED' : 'AWAITING PICKUP';
+        return '<div class="row">' + (left > 0 ? '<input type="checkbox" id="c' + i + '"> ' : '') +
+          '<b>' + esc(it.code) + '</b> ' + esc(it.desc) + '<br><small>Requested ' + esc(it.requested) + ' · Issued ' + esc(it.issued) +
+          ' · Received ' + esc(it.received) + ' · Unclaimed ' + left + ' ' + esc(it.unit) + ' · ' + state + '</small>' +
+          (left > 0 ? '<br><input type="number" id="q' + i + '" min="0" max="' + left + '" step="any" value="' + left + '"> <input type="text" id="r' + i + '" placeholder="Remarks">' : '') + '</div>';
+      }).join('') || '<p>No processed items yet.</p>';
+      show('claim');
+    } catch (e) { alert(e.message); }
+  }
+
+  $('open').onclick = open;
+  $('clear').onclick = clearPad;
+  $('cancel').onclick = $('next').onclick = reset;
+  $('send').onclick = async function () {
+    var lines = [];
+    items.forEach(function (it, i) { if ($('c' + i) && $('c' + i).checked) lines.push({ id: it.id, qty: $('q' + i).value || '0', remarks: $('r' + i).value }); });
+    if (!lines.length || !signed || !$('agree').checked) return alert('Check items, sign, and tick the declaration.');
+    this.disabled = true;
+    try {
+      var d = await call({ p_lines: lines, p_signature: pad.toDataURL('image/png'), p_request: req });
+      reset(); $('ref').textContent = d.ref ? 'Signature reference: ' + d.ref : ''; show('done');
+    } catch (e) { alert(e.message); }
+    this.disabled = false;
+  };
+})();
