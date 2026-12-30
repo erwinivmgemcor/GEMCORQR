@@ -262,6 +262,7 @@ async function myRequestsRender() {
       '<td class="text-center">' + (d.item_count || 0) + '</td>' +
       '<td class="col-remarks" data-rem-doc="' + erpEsc(d.doc_no) + '">' + (typeof mrdRemarksCell === 'function' ? mrdRemarksCell(d) : '') + '</td>' +
       '<td class="text-center">' +
+        (typeUpper === 'MRIF' && (statusUpper === 'PENDING' || statusUpper === 'PARTIAL' || (statusUpper === 'COMPLETED' && String(d.processed_at || d.updated_at || '') >= '2026-12-29')) ? '<a class="erp-action-btn" style="color:#15803d;width:auto;padding:0 10px;text-decoration:none" href="mrif-claim.html?doc=' + encodeURIComponent(d.doc_no) + '"><i class="bi bi-pen"></i> Claim</a> ' : '') +
         '<button class="erp-action-btn primary" onclick="viewRequestDetails(\'' + safeDoc + '\', \'' + typeUpper + '\')" title="View Details">' +
           '<i class="bi bi-eye"></i>' +
         '</button>' +
