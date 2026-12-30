@@ -960,6 +960,8 @@ async function _mrrPreflight() {
 }
 
 async function submitMrr() {
+  if (!window.mrrSignature || !window.mrrSignature.get()) { erpShowToast('Pumirma at i-check ang declaration bago mag-submit.', 'warning'); return; }
+  var mrrSig = window.mrrSignature.get();
   if (_mrrState.isSubmitting) return;
 
   // 1. Validation
@@ -1048,7 +1050,7 @@ async function submitMrr() {
     var currentUser = localStorage.getItem('ivm_userFullname') || localStorage.getItem('ivm_username') || 'WAREHOUSE';
 
     // 3. Tawagin ang RPC (Ito na ang bahala sa lahat ng Insert at Stock Update)
-    var processRes = await fetch(erpUrl('rpc/erp_submit_mrr'), {
+    var processRes = await fetch(erpUrl('rpc/erp_submit_mrr_signed'), {
       method: 'POST',
       headers: erpHeaders(),
       body: JSON.stringify({
@@ -1068,7 +1070,9 @@ async function submitMrr() {
           prepared_by: _mrrState.preparedBy
         },
         p_items: validItems,
-        p_processed_by: currentUser
+        p_processed_by: currentUser,
+        p_signature: mrrSig,
+        p_user: localStorage.getItem('ivm_username') || currentUser
       })
     });
 
@@ -1081,6 +1085,7 @@ async function submitMrr() {
     if (!data || !data.success) throw new Error(data.error || 'Unknown error');
 
     erpShowToast('✅ MRR created: ' + docNo, 'success');
+    window.mrrSignature.clear();
 
     // Origin (LOCAL default / IMPORTED). Saved with a separate PATCH so it works even if erp_submit_mrr ignores unknown payload keys.
     var originEl = document.querySelector('input[name="mrrOrigin"]:checked');
