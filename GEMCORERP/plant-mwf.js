@@ -14,54 +14,88 @@
     } catch (e) { noteErr = 'Hindi ma-load ang notes. Siguraduhing na-run ang plant-monitor-flow.sql.'; }
   }
 
-  function card(l) {
-    var key = encodeURIComponent(l.line_key);
-    var chips = PM_DEPTS.map(function (d) {
-      var ok = !!l[d.fin], rem = l[d.rem] || (d.rem2 && l[d.rem2]) || '';
-      return '<span class="mwf-chip ' + (ok ? 'ok' : '') + '">' + (ok ? '✔ ' : '○ ') + h(d.label) + (rem ? '<small>' + h(rem) + '</small>' : '') + '</span>';
-    }).join('');
-    var list = (notes[l.line_key] || []).slice(0, 3).map(function (n) {
-      return '<div class="mwf-note"><b>' + new Date(n.created_at).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' }) + (n.for_dept ? ' · ' + h(n.for_dept) : '') + ':</b> ' + h(n.body) + ' <i>— ' + h(n.author) + '</i></div>';
-    }).join('');
-    return '<div class="mwf-line" data-key="' + key + '"><div><b>Line ' + h(l.item_no) + '</b> — ' + h(l.description) + ' (' + h(l.qty) + ' ' + h(l.unit) + ')</div>' +
-      '<div class="' + (late(l) ? 'mwf-late' : '') + '">Due: ' + h(due(l) || 'walang petsa') + (late(l) ? ' · DELAYED' : '') + '</div>' +
-      '<div>' + chips + '</div>' + list +
-      '<div class="mwf-add"><select><option value="">Para kanino?</option>' + PM_DEPTS.map(function (d) { return '<option>' + h(d.label) + '</option>'; }).join('') + '<option>Engineering</option><option>QC</option><option>Logistics</option></select>' +
-      '<input placeholder="Note mula sa meeting"><button data-act="save">Save note</button><button data-act="open" class="alt">Update status</button></div></div>';
+  var opened = {}, all = {};
+  function open_(l) { var s = l._d && l._d.stage; return s === 'PRE' || s === 'WIP'; }
+  function cell(l, d) {
+    var rem = String(l[d.rem] || (d.rem2 && l[d.rem2]) || '').trim();
+    if (rem === '0') rem = '';
+    return '<td class="' + (l[d.fin] ? 'ok' : '') + '">' + (l[d.fin] ? '✔ ' : '') + h(rem || (l[d.fin] ? '' : '—')) + '</td>';
+  }
+  function row(l) {
+    var n = (notes[l.line_key] || [])[0], k = encodeURIComponent(l.line_key);
+    return '<tr><td><input type="checkbox" class="mwf-ck" value="' + k + '"></td><td><b>' + h(l.item_no) + '</b></td><td class="desc">' + h(l.description) + '</td><td>' + h(l.qty) + ' ' + h(l.unit) + '</td>' +
+      '<td class="' + (late(l) ? 'mwf-late' : '') + '">' + h(due(l) || '—') + '</td>' + PM_DEPTS.map(function (d) { return cell(l, d); }).join('') +
+      '<td class="note">' + (n ? '<div class="mwf-note">' + h(n.body) + '<br><i>' + h(n.author) + ', ' + new Date(n.created_at).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' }) + '</i></div>' : '') + '</td>' +
+      '<td><button data-act="open" data-key="' + k + '" class="alt">Buksan</button></td></tr>';
+  }
+  function inside(k) {
+    return '<div class="mwf-add"><label><input type="checkbox" data-all> Lahat ng item</label> <button data-act="update">Update status ng naka-check</button><br>' +
+      '<select><option value="">Note para kanino?</option>' + PM_DEPTS.map(function (d) { return '<option>' + h(d.label) + '</option>'; }).join('') + '<option>Engineering</option><option>QC</option><option>Logistics</option></select>' +
+      '<input class="txt" placeholder="Note mula sa meeting (para sa naka-check)"><button data-act="save">Save note</button></div>' +
+      '<div style="overflow-x:auto"><table><tr><th></th><th>Item</th><th>Description</th><th>Qty</th><th>Due</th>' + PM_DEPTS.map(function (d) { return '<th>' + h(d.label) + '</th>'; }).join('') + '<th>Meeting note</th><th></th></tr>' +
+      all[k].map(row).join('') + '</table></div>';
+  }
+  function fillMonths() {
+    var m = {}, cur = $('mwfMonth').value;
+    PM.lines.forEach(function (l) { if (open_(l) && l._month) m[l._month] = 1; });
+    $('mwfMonth').innerHTML = '<option value="">Lahat ng buwan (SOF received)</option>' + Object.keys(m).sort().reverse().map(function (x) {
+      return '<option value="' + x + '">' + new Date(x + '-01T00:00:00').toLocaleDateString('en-PH', { month: 'long', year: 'numeric' }) + '</option>'; }).join('');
+    $('mwfMonth').value = cur;
   }
 
   function draw() {
-    var q = $('mwfQ').value.trim().toUpperCase(), dept = $('mwfDept').value, only = $('mwfLate').checked, groups = {}, keys = [];
+    var q = $('mwfQ').value.trim().toUpperCase(), dept = $('mwfDept').value, only = $('mwfLate').checked, month = $('mwfMonth').value;
+    all = {};
     PM.lines.forEach(function (l) {
-      var st = l._d && l._d.stage;
-      if (st !== 'PRE' && st !== 'WIP') return;
-      if (q && [l.sof_no, l.jo_no, l._client, l._project].join(' ').toUpperCase().indexOf(q) < 0) return;
-      if (dept && l[dept]) return;
-      if (only && !late(l)) return;
+      if (l._d && l._d.stage === 'CANCELLED') return;
       var k = l.jo_no + '|' + l.sof_no;
-      if (!groups[k]) { groups[k] = []; keys.push(k); }
-      groups[k].push(l);
+      (all[k] = all[k] || []).push(l);
     });
-    keys.sort(function (a, b) { return groups[b].filter(late).length - groups[a].filter(late).length; });
-    $('mwfBody').innerHTML = (noteErr ? '<p class="mwf-late">' + noteErr + '</p>' : '') + '<p>' + keys.length + ' JO na hindi pa tapos</p>' +
+    function lates(k) { return all[k].filter(function (l) { return open_(l) && late(l); }).length; }
+    var keys = Object.keys(all).filter(function (k) {
+      var items = all[k], f = items[0], pend = items.filter(open_);
+      if (!pend.length) return false;
+      if (q && [f.sof_no, f.jo_no, f._client, f._project].join(' ').toUpperCase().indexOf(q) < 0) return false;
+      if (month && !pend.some(function (l) { return l._month === month; })) return false;
+      if (dept && !pend.some(function (l) { return !l[dept]; })) return false;
+      return !only || lates(k) > 0;
+    }).sort(function (a, b) { return lates(b) - lates(a); });
+    $('mwfBody').innerHTML = (noteErr ? '<p class="mwf-late">' + noteErr + '</p>' : '') + '<p><b>' + keys.length + ' JO</b> na hindi pa tapos. Pindutin ang JO para makita ang mga item.</p>' +
       keys.slice(0, limit).map(function (k) {
-        var f = groups[k][0];
-        return '<section><h3>JO ' + h(f.jo_no) + ' · SOF ' + h(f.sof_no) + '</h3><div>' + h(f._client) + ' — ' + h(f._project) + '</div>' + groups[k].map(card).join('') + '</section>';
+        var f = all[k][0], done = all[k].filter(function (l) { return !open_(l); }).length, d = lates(k);
+        return '<details data-jo="' + h(k) + '"' + (opened[k] ? ' open' : '') + '><summary><b>JO# ' + h(f.jo_no) + ' · SO# ' + h(f.sof_no) + '</b> — ' + h(f._client) + ' · ' + h(f._project) +
+          '<span> ' + done + '/' + all[k].length + ' item tapos' + (d ? ' · <b class="mwf-late">' + d + ' delayed</b>' : '') + '</span></summary>' + (opened[k] ? inside(k) : '') + '</details>';
       }).join('') + (keys.length > limit ? '<button id="mwfMore">Ipakita pa</button>' : '');
+    $('mwfBody').querySelectorAll('details').forEach(function (el) {
+      el.addEventListener('toggle', function () {
+        var k = el.dataset.jo;
+        if (el.open) { opened[k] = true; if (!el.querySelector('table')) el.insertAdjacentHTML('beforeend', inside(k)); }
+        else delete opened[k];
+      });
+    });
   }
 
   async function onClick(e) {
     if (e.target.id === 'mwfClose') { box.hidden = true; return; }
     if (e.target.id === 'mwfMore') { limit += 20; return draw(); }
+    if (e.target.hasAttribute('data-all')) return e.target.closest('details').querySelectorAll('.mwf-ck').forEach(function (c) { c.checked = e.target.checked; });
     var act = e.target.dataset.act; if (!act) return;
-    var row = e.target.closest('.mwf-line'), key = decodeURIComponent(row.dataset.key);
-    if (act === 'open') return pmOpenLine(row.dataset.key);
-    var body = row.querySelector('input').value.trim(), l = PM.lines.find(function (x) { return x.line_key === key; });
-    if (!body || !l) return erpShowToast('Isulat muna ang note.', 'warning');
+    if (act === 'open') return pmOpenLine(e.target.dataset.key);
+    var jo = e.target.closest('details');
+    var keys = Array.from(jo.querySelectorAll('.mwf-ck:checked')).map(function (c) { return decodeURIComponent(c.value); });
+    if (!keys.length) return erpShowToast('I-check muna ang item.', 'warning');
+    if (act === 'update') {  // gamit ang dating bulk update at permissions nito
+      if (!pmCanEditAny()) return erpShowToast('Walang permiso ang account mo na mag-update.', 'warning');
+      Object.keys(PM_SEL).forEach(function (k) { delete PM_SEL[k]; });
+      keys.forEach(function (k) { PM_SEL[k] = true; });
+      return pmBulkOpen();
+    }
+    var body = jo.querySelector('.txt').value.trim(); if (!body) return erpShowToast('Isulat muna ang note.', 'warning');
     e.target.disabled = true;
-    var res = await fetch(erpUrl('erp_plant_comments'), { method: 'POST', headers: erpHeaders({ 'Prefer': 'return=minimal' }), body: JSON.stringify({
-      line_key: key, sof_no: l.sof_no, jo_no: l.jo_no, body: '[MWF] ' + body, for_dept: row.querySelector('select').value || null,
-      author: localStorage.getItem('ivm_userFullname') || localStorage.getItem('ivm_username'), author_role: localStorage.getItem('ivm_userRole'), author_dept: localStorage.getItem('ivm_userDepartment') }) });
+    var rows = PM.lines.filter(function (l) { return keys.indexOf(l.line_key) > -1; }).map(function (l) {
+      return { line_key: l.line_key, sof_no: l.sof_no, jo_no: l.jo_no, body: '[MWF] ' + body, for_dept: jo.querySelector('select').value || null,
+        author: localStorage.getItem('ivm_userFullname') || localStorage.getItem('ivm_username'), author_role: localStorage.getItem('ivm_userRole'), author_dept: localStorage.getItem('ivm_userDepartment') }; });
+    var res = await fetch(erpUrl('erp_plant_comments'), { method: 'POST', headers: erpHeaders({ 'Prefer': 'return=minimal' }), body: JSON.stringify(rows) });
     if (!res.ok) { e.target.disabled = false; return erpShowToast('Hindi na-save ang note (' + res.status + ').', 'danger'); }
     await loadNotes(); draw();
   }
@@ -69,20 +103,20 @@
   async function open() {
     if (!box) {
       var st = document.createElement('style');
-      st.textContent = '#mwf{position:fixed;inset:0;z-index:1045;overflow:auto;background:#f3f4f6;color:#111827;font-size:18px;padding:16px}#mwf input,#mwf select,#mwf button{font-size:18px;min-height:48px;border-radius:8px;border:1px solid #6b7280;padding:0 12px;margin:4px}#mwf button{background:#1e3a8a;color:#fff}#mwf button.alt{background:#fff;color:#1e3a8a}#mwf input[type=checkbox]{min-height:24px;width:24px}#mwf section{background:#fff;border-radius:12px;padding:16px;margin:12px 0}.mwf-line{border-top:2px solid #e5e7eb;padding:12px 0}.mwf-chip{display:inline-block;border:2px solid #9ca3af;border-radius:8px;padding:4px 10px;margin:4px}.mwf-chip.ok{background:#dcfce7;border-color:#15803d}.mwf-chip small{display:block;max-width:220px}.mwf-late{color:#b91c1c;font-weight:700}.mwf-note{background:#fef9c3;padding:6px 10px;margin:4px 0;border-radius:6px}.mwf-add input{width:min(420px,90%)}';
+      st.textContent = '#mwf{position:fixed;inset:0;z-index:1045;overflow:auto;background:#f3f4f6;color:#111827;font-size:18px;padding:16px}#mwf input,#mwf select,#mwf button{font-size:18px;min-height:48px;border-radius:8px;border:1px solid #6b7280;padding:0 12px;margin:4px}#mwf button{background:#1e3a8a;color:#fff}#mwf button.alt{background:#fff;color:#1e3a8a}#mwf input[type=checkbox]{min-height:24px;width:24px}#mwf section{background:#fff;border-radius:12px;padding:16px;margin:12px 0}.mwf-line{border-top:2px solid #e5e7eb;padding:12px 0}.mwf-chip{display:inline-block;border:2px solid #9ca3af;border-radius:8px;padding:4px 10px;margin:4px}.mwf-chip.ok{background:#dcfce7;border-color:#15803d}.mwf-chip small{display:block;max-width:220px}.mwf-late{color:#b91c1c;font-weight:700}.mwf-note{background:#fef9c3;padding:6px 10px;margin:4px 0;border-radius:6px}.mwf-add input.txt{width:min(420px,90%)}#mwf summary{cursor:pointer;font-size:19px;min-height:40px}#mwf summary span{display:block;font-size:16px}#mwf details{background:#fff;border-radius:12px;padding:14px;margin:10px 0}#mwf table{border-collapse:collapse;font-size:15px;width:100%}#mwf th,#mwf td{border:1px solid #d1d5db;padding:6px;vertical-align:top}#mwf th{background:#e5e7eb}#mwf td.ok{background:#dcfce7}#mwf td.desc{min-width:240px}#mwf td.note{min-width:160px}';
       document.head.appendChild(st);
       box = document.createElement('div'); box.id = 'mwf';
       box.innerHTML = '<button id="mwfClose">← Bumalik sa Plant Monitoring</button><h2>MWF Meeting View</h2>' +
-        '<input id="mwfQ" placeholder="Hanapin: JO, SOF, client"><select id="mwfDept"><option value="">Lahat ng department</option>' +
+        '<select id="mwfMonth"><option value="">Lahat ng buwan</option></select><input id="mwfQ" placeholder="Hanapin: JO, SO, client"><select id="mwfDept"><option value="">Lahat ng department</option>' +
         PM_DEPTS.map(function (d) { return '<option value="' + d.fin + '">Hindi pa tapos sa ' + h(d.label) + '</option>'; }).join('') +
         '</select><label><input type="checkbox" id="mwfLate"> Delayed lang</label><div id="mwfBody">Loading…</div>';
       document.body.appendChild(box);
       box.addEventListener('click', onClick);
-      ['mwfQ', 'mwfDept', 'mwfLate'].forEach(function (i) { $(i).addEventListener('input', function () { limit = 20; draw(); }); });
+      ['mwfMonth', 'mwfQ', 'mwfDept', 'mwfLate'].forEach(function (i) { $(i).addEventListener('input', function () { limit = 20; draw(); }); });
       document.addEventListener('hidden.bs.modal', function () { if (!box.hidden) draw(); });
     }
     box.hidden = false;
-    await loadNotes(); draw();
+    await loadNotes(); fillMonths(); draw();
   }
 
   window.addEventListener('load', function () {
