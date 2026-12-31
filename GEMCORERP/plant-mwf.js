@@ -11,7 +11,7 @@
 
   async function loadNotes() {
     try {
-      var rows = await erpFetchAll('erp_plant_comments', 'select=line_key,body,author,for_dept,created_at&order=created_at.desc,id.desc') || [];
+      var rows = await erpFetchAll('erp_plant_comments', 'select=id,line_key,body,author,for_dept,created_at&order=created_at.desc,id.desc') || [];
       notes = {}; noteErr = '';
       rows.forEach(function (r) { (notes[r.line_key] = notes[r.line_key] || []).push(r); });
     } catch (e) { noteErr = 'Notes could not be loaded. Make sure plant-monitor-flow.sql has been run.'; }
@@ -22,13 +22,58 @@
   function cell(l, d) {
     var rem = String(l[d.rem] || (d.rem2 && l[d.rem2]) || '').trim();
     if (rem === '0') rem = '';
-    return '<td class="' + (l[d.fin] ? 'ok' : '') + '">' + (l[d.fin] ? '✔ ' : '') + h(rem || (l[d.fin] ? '' : '—')) + '</td>';
+    return '<td class="edit' + (l[d.fin] ? ' ok' : '') + '" title="Click to edit" data-cell="' + d.id + '" data-key="' + encodeURIComponent(l.line_key) + '">' + (l[d.fin] ? '✔ ' : '') + h(rem || (l[d.fin] ? '' : '—')) + '</td>';
+  }
+  // Edit box for one department cell or one note
+  function editor(title, value, onSave, onDelete) {
+    var d = document.createElement('dialog');
+    d.style.cssText = 'width:min(640px,92vw);border:1px solid #6b7280;border-radius:12px;padding:16px';
+    d.innerHTML = '<h5></h5><textarea rows="5" style="width:100%;font-size:18px"></textarea><div><button data-b="save">Save</button> ' + (onDelete ? '<button data-b="del">Delete</button> ' : '') + '<button data-b="cancel">Cancel</button></div>';
+    d.querySelector('h5').textContent = title;
+    d.querySelector('textarea').value = value;
+    d.addEventListener('click', async function (e) {
+      var b = e.target.dataset.b; if (!b) return;
+      if (b !== 'cancel') {
+        if (b === 'del' && !confirm('Delete this note?')) return;
+        e.target.disabled = true;
+        try { await (b === 'save' ? onSave(d.querySelector('textarea').value.trim()) : onDelete()); }
+        catch (err) { e.target.disabled = false; return alert(String(err.message || err)); }
+        await loadNotes(); draw();
+      }
+      d.close(); d.remove();
+    });
+    box.appendChild(d); d.showModal();
+  }
+  function editCell(id, key) {
+    var l = PM.lines.find(function (x) { return x.line_key === key; }), dept = PM_DEPTS.find(function (x) { return x.id === id; });
+    if (!isFacilitator() && !pmCanEdit(id)) return erpShowToast('Your account cannot update ' + dept.label + '.', 'warning');
+    var old = String(l[dept.rem] || ''); if (old === '0') old = '';
+    editor(dept.label + ' — Item ' + l.item_no, old, async function (text) {
+      var vals = {}; vals[dept.rem] = text;
+      var built = pmBuildPatch(PM_SECTIONS[id], vals, [l]);
+      if (built.error) throw new Error(built.error);
+      await pmApplyPatch([l], built.patch, id); pmAfterSave(null);
+    });
+  }
+  function editNote(id) {
+    var n;
+    Object.keys(notes).forEach(function (k) { notes[k].forEach(function (x) { if (String(x.id) === id) n = x; }); });
+    var tag = n.body.indexOf('[MWF] ') === 0 ? '[MWF] ' : '';
+    async function send(method, body) {
+      var res = await fetch(erpUrl('erp_plant_comments') + '?id=eq.' + encodeURIComponent(id), { method: method, headers: erpHeaders({ 'Prefer': 'return=representation' }), body: body });
+      if (!res.ok || !(await res.json()).length) throw new Error('Not saved (' + res.status + '). Run mwf-edit-notes.sql in Supabase.');
+    }
+    editor('Meeting note by ' + n.author, n.body.slice(tag.length), function (text) {
+      if (!text) throw new Error('The note is empty. Use Delete to remove it.');
+      return send('PATCH', JSON.stringify({ body: tag + text }));
+    }, function () { return send('DELETE'); });
   }
   function row(l) {
-    var n = (notes[l.line_key] || [])[0], k = encodeURIComponent(l.line_key);
+    var k = encodeURIComponent(l.line_key);
     return '<tr><td><input type="checkbox" class="mwf-ck" value="' + k + '"></td><td><b>' + h(l.item_no) + '</b></td><td class="desc">' + h(l.description) + '</td><td>' + h(l.qty) + ' ' + h(l.unit) + '</td>' +
       '<td class="' + (late(l) ? 'mwf-late' : '') + '">' + h(due(l) || '—') + '</td>' + PM_DEPTS.map(function (d) { return cell(l, d); }).join('') +
-      '<td class="note">' + (n ? '<div class="mwf-note">' + h(n.body) + '<br><i>' + h(n.author) + ', ' + new Date(n.created_at).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' }) + '</i></div>' : '') + '</td>' +
+      '<td class="note">' + (notes[l.line_key] || []).slice(0, 3).map(function (n) {
+        return '<div class="mwf-note edit" title="Click to edit" data-note="' + h(n.id) + '">' + h(n.body.replace('[MWF] ', '')) + '<br><i>' + h(n.author) + ', ' + new Date(n.created_at).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' }) + '</i></div>'; }).join('') + '</td>' +
       '<td><button data-act="open" data-key="' + k + '" class="alt">Open</button></td></tr>';
   }
   function inside(k) {
@@ -54,6 +99,7 @@
       var k = l.jo_no + '|' + l.sof_no;
       (all[k] = all[k] || []).push(l);
     });
+    Object.keys(all).forEach(function (k) { all[k].sort(function (a, b) { return String(a.item_no).localeCompare(String(b.item_no), undefined, { numeric: true }); }); });
     function lates(k) { return all[k].filter(function (l) { return open_(l) && late(l); }).length; }
     var keys = Object.keys(all).filter(function (k) {
       var items = all[k], f = items[0], pend = items.filter(open_);
@@ -82,6 +128,8 @@
     if (e.target.id === 'mwfClose') { box.hidden = true; return; }
     if (e.target.id === 'mwfMore') { limit += 20; return draw(); }
     if (e.target.hasAttribute('data-all')) return e.target.closest('details').querySelectorAll('.mwf-ck').forEach(function (c) { c.checked = e.target.checked; });
+    var hit = e.target.closest('[data-cell],[data-note]');
+    if (hit) return hit.dataset.note ? editNote(hit.dataset.note) : editCell(hit.dataset.cell, decodeURIComponent(hit.dataset.key));
     var act = e.target.dataset.act; if (!act) return;
     if (act === 'open') { meetingEdit = true; return pmOpenLine(e.target.dataset.key); }
     var jo = e.target.closest('details');
@@ -123,7 +171,7 @@
   async function open() {
     if (!box) {
       var st = document.createElement('style');
-      st.textContent = '#mwf{position:fixed;inset:0;z-index:1045;overflow:auto;background:#f3f4f6;color:#111827;font-size:18px;padding:16px}#mwf input,#mwf select,#mwf button{font-size:18px;min-height:48px;border-radius:8px;border:1px solid #6b7280;padding:0 12px;margin:4px}#mwf button{background:#1e3a8a;color:#fff}#mwf button.alt{background:#fff;color:#1e3a8a}#mwf input[type=checkbox]{min-height:24px;width:24px}#mwf section{background:#fff;border-radius:12px;padding:16px;margin:12px 0}.mwf-line{border-top:2px solid #e5e7eb;padding:12px 0}.mwf-chip{display:inline-block;border:2px solid #9ca3af;border-radius:8px;padding:4px 10px;margin:4px}.mwf-chip.ok{background:#dcfce7;border-color:#15803d}.mwf-chip small{display:block;max-width:220px}.mwf-late{color:#b91c1c;font-weight:700}.mwf-note{background:#fef9c3;padding:6px 10px;margin:4px 0;border-radius:6px}.mwf-add input.txt{width:min(420px,90%)}#mwf summary{cursor:pointer;font-size:19px;min-height:40px}#mwf summary span{display:block;font-size:16px}#mwf details{background:#fff;border-radius:12px;padding:14px;margin:10px 0}#mwf table{border-collapse:collapse;font-size:15px;width:100%}#mwf th,#mwf td{border:1px solid #d1d5db;padding:6px;vertical-align:top}#mwf th{background:#e5e7eb}#mwf td.ok{background:#dcfce7}#mwf td.desc{min-width:240px}#mwf td.note{min-width:160px}';
+      st.textContent = '#mwf{position:fixed;inset:0;z-index:1045;overflow:auto;background:#f3f4f6;color:#111827;font-size:18px;padding:16px}#mwf input,#mwf select,#mwf button{font-size:18px;min-height:48px;border-radius:8px;border:1px solid #6b7280;padding:0 12px;margin:4px}#mwf button{background:#1e3a8a;color:#fff}#mwf button.alt{background:#fff;color:#1e3a8a}#mwf input[type=checkbox]{min-height:24px;width:24px}#mwf section{background:#fff;border-radius:12px;padding:16px;margin:12px 0}.mwf-line{border-top:2px solid #e5e7eb;padding:12px 0}.mwf-chip{display:inline-block;border:2px solid #9ca3af;border-radius:8px;padding:4px 10px;margin:4px}.mwf-chip.ok{background:#dcfce7;border-color:#15803d}.mwf-chip small{display:block;max-width:220px}.mwf-late{color:#b91c1c;font-weight:700}.mwf-note{background:#fef9c3;padding:6px 10px;margin:4px 0;border-radius:6px}.mwf-add input.txt{width:min(420px,90%)}#mwf summary{cursor:pointer;font-size:19px;min-height:40px}#mwf summary span{display:block;font-size:16px}#mwf details{background:#fff;border-radius:12px;padding:14px;margin:10px 0}#mwf table{border-collapse:collapse;font-size:15px;width:100%}#mwf th,#mwf td{border:1px solid #d1d5db;padding:6px;vertical-align:top}#mwf th{background:#e5e7eb}#mwf .edit{cursor:pointer}#mwf .edit:hover{outline:2px solid #1e3a8a}#mwf td.ok{background:#dcfce7}#mwf td.desc{min-width:240px}#mwf td.note{min-width:160px}';
       document.head.appendChild(st);
       box = document.createElement('div'); box.id = 'mwf';
       box.innerHTML = '<button id="mwfClose">← Back to Plant Monitoring</button><h2>MWF Meeting View</h2>' +
