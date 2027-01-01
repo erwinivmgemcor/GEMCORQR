@@ -34,6 +34,7 @@
           ' · Signed ' + esc(it.received) + ' · Remaining ' + left + ' ' + esc(it.unit) + ' · ' + state + '</small>' +
           (left > 0 ? '<br><input type="number" id="q' + i + '" min="0" max="' + left + '" step="any" value="' + left + '"> <input type="text" id="r' + i + '" placeholder="Remarks">' : '') + '</div>';
       }).join('') || '<p>No items to receive.</p>';
+      if ($('items').querySelector('[id^="c"]')) $('items').insertAdjacentHTML('afterbegin', '<div class="row"><label><input type="checkbox" id="all"> <b>Select all items</b></label></div>');
       show('claim');
     } catch (e) { alert(e.message); }
   }
@@ -49,6 +50,12 @@
     } catch (e) { $('list').textContent = e.message; }
   }
   $('list').onclick = function (e) { var b = e.target.closest('[data-doc]'); if (b) open(b.dataset.doc); };
+  // Select all: check o uncheck lahat; susunod ang "Select all" kapag may tinanggal na isa
+  $('items').onchange = function (e) {
+    var boxes = items.map(function (it, i) { return $('c' + i); }).filter(Boolean);
+    if (e.target.id === 'all') boxes.forEach(function (c) { c.checked = e.target.checked; });
+    else if ($('all')) $('all').checked = boxes.every(function (c) { return c.checked; });
+  };
   $('clear').onclick = clearPad;
   $('cancel').onclick = $('next').onclick = function () { location.href = role === 'warehouse' ? 'all-requests.html' : 'my-requests.html'; };
   $('send').onclick = async function () {
