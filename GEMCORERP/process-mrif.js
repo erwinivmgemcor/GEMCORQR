@@ -594,6 +594,10 @@ async function submitProcess() {
       '\nAng natitirang qty ay mapupunta sa Balance document.';
   if (!confirm(confirmMsg)) return;
 
+  // Pirma ng warehouse (ISSUED BY) — kailangan bago ma-process
+  var issuerSig = await askIssuerSignature();
+  if (!issuerSig) return;
+
   _process.isSubmitting = true;
   var btn = document.getElementById('btnSubmitProcess');
   var originalHtml = btn.innerHTML;
@@ -643,6 +647,16 @@ async function submitProcess() {
     }
 
     // ═══════════════════════════════════════════════════════════
+    // I-save ang pirma matapos ang matagumpay na processing
+    try {
+      var sigRes = await fetch(erpUrl('rpc/erp_mrif_issue_sign'), { method: 'POST', headers: erpHeaders(), body: JSON.stringify({
+        p_doc: _process.docNo, p_user: localStorage.getItem('ivm_username'), p_name: localStorage.getItem('ivm_userFullname'), p_signature: issuerSig }) });
+      var sigData = await sigRes.json();
+      if (!sigRes.ok || sigData.error) throw new Error(sigData.error || sigData.message);
+    } catch (sigErr) {
+      alert('Na-process na ang MRIF pero HINDI na-save ang pirma (' + sigErr.message + '). Buksan ang print preview at pindutin ang Sign as Issuer.');
+    }
+
     // WALA nang STEP 2 dito. Ang erp_process_mrif na mismo ang:
     //   - nagbabawas ng physical on_hand (ledger -> trigger), at
     //   - nag-a-update ng SOF used_qty.
@@ -859,4 +873,30 @@ function renderStockSummary() {
         (none ? none + ' no stock' : '') + (none && short ? ' · ' : '') + (short ? short + ' short' : '') + '</span>';
   el.innerHTML = msg + ' <span class="text-muted">· as of ' + hh + '</span> ' +
     '<a href="javascript:void(0)" onclick="loadStockInfo()" title="Refresh stock" class="text-decoration-none"><i class="bi bi-arrow-clockwise"></i></a>';
+}
+
+// Signature box ng warehouse. Ibinabalik ang PNG data URL, o null kapag Cancel.
+function askIssuerSignature() {
+  return new Promise(function (resolve) {
+    var dlg = document.createElement('dialog');
+    dlg.style.cssText = 'border:1px solid #6b7280;border-radius:12px;padding:16px';
+    dlg.innerHTML = '<h5>Warehouse signature (Issued By)</h5><div style="margin-bottom:6px"></div>' +
+      '<canvas width="600" height="200" style="width:min(600px,85vw);border:2px dashed #6b7280;background:#fff;touch-action:none"></canvas>' +
+      '<div><button type="button" class="btn btn-success" data-b="ok">Sign and process</button> <button type="button" class="btn btn-outline-secondary" data-b="clear">Clear</button> <button type="button" class="btn btn-secondary" data-b="cancel">Cancel</button></div>';
+    dlg.querySelector('div').textContent = localStorage.getItem('ivm_userFullname') || '';
+    var pad = dlg.querySelector('canvas'), ctx = pad.getContext('2d'), drawing = false, signed = false;
+    function pt(e) { var r = pad.getBoundingClientRect(); return [(e.clientX - r.left) * pad.width / r.width, (e.clientY - r.top) * pad.height / r.height]; }
+    pad.onpointerdown = function (e) { drawing = true; pad.setPointerCapture(e.pointerId); ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo.apply(ctx, pt(e)); };
+    pad.onpointermove = function (e) { if (!drawing) return; ctx.lineTo.apply(ctx, pt(e)); ctx.stroke(); signed = true; };
+    pad.onpointerup = pad.onpointercancel = function () { drawing = false; };
+    function done(v) { dlg.close(); dlg.remove(); resolve(v); }
+    dlg.oncancel = function (e) { e.preventDefault(); done(null); };
+    dlg.onclick = function (e) {
+      var b = e.target.dataset.b;
+      if (b === 'clear') { ctx.clearRect(0, 0, pad.width, pad.height); signed = false; }
+      else if (b === 'cancel') done(null);
+      else if (b === 'ok') { if (!signed) return alert('Pumirma muna.'); done(pad.toDataURL('image/png')); }
+    };
+    document.body.appendChild(dlg); dlg.showModal();
+  });
 }
