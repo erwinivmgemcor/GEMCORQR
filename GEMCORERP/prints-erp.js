@@ -947,6 +947,15 @@ console.log('✅ prints-erp.js loaded');
           return '<div style="font-size:8px;text-align:center"><b>RECEIVED ' + esc(r.qty) + (got(it) < need(it) ? ' of ' + need(it) : '') + '</b>' + img(r.signature, 22) + esc(r.name) + ' · ' + when(r.at) + '</div>'; }).join(''));
       });
     }
+    // Pantay na signatories: pare-parehong taas, dikit sa ilalim ang pangalan at linya
+    var set = function (el, css) { if (el) el.style.cssText += ';' + css; };
+    set(sheet.querySelector('.mrif-sigs'), 'display:flex;align-items:stretch;justify-content:space-between;gap:24px');
+    sheet.querySelectorAll('.mrif-sig').forEach(function (col) {
+      set(col, 'display:flex;flex-direction:column;justify-content:flex-end;flex:1;min-height:72px;margin:0;padding-top:0;text-align:center');
+      set(col.querySelector('.mrif-sig-name'), 'min-height:0;height:auto;margin:0;padding:0 0 2px;border:0');
+      set(col.querySelector('.mrif-sig-line'), 'margin:0;height:0;width:100%');
+      set(col.querySelector('.mrif-sig-label'), 'margin:2px 0 0');
+    });
     return box.innerHTML;
   }
 
