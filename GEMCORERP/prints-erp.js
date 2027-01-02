@@ -947,6 +947,26 @@ console.log('✅ prints-erp.js loaded');
           return '<div style="font-size:8px;text-align:center"><b>RECEIVED ' + esc(r.qty) + (got(it) < need(it) ? ' of ' + need(it) : '') + '</b>' + img(r.signature, 22) + esc(r.name) + ' · ' + when(r.at) + '</div>'; }).join(''));
       });
     }
+    // CLOSED BALANCE: tatak para makita ng Finance ang series kahit unserved
+    if (d.closed_at) {
+      var served = d.items.some(function (it) { return Number(it.issued) > 0; });
+      var stamp = document.createElement('div');
+      stamp.style.cssText = 'border:3px solid #b91c1c;color:#b91c1c;text-align:center;padding:6px;margin:6px 0;font-weight:800;font-size:13pt;-webkit-print-color-adjust:exact;print-color-adjust:exact';
+      stamp.innerHTML = (served ? 'CLOSED BALANCE — ISSUED QUANTITY ONLY' : 'CANCELLED SERIES — UNSERVED (NO STOCK)') +
+        '<div style="font-size:9pt;font-weight:600">Closed: ' + esc(when(d.closed_at)) + (d.carried_to ? ' · Balance transferred to ' + esc(d.carried_to) : '') + '</div>';
+      var table = sheet.querySelector('table:not(.mrif-sigs) tbody');
+      var tbl = table && table.closest('table');
+      if (tbl) tbl.parentNode.insertBefore(stamp, tbl); else sheet.insertBefore(stamp, sheet.firstChild);
+      var n = 0;
+      sheet.querySelectorAll('tbody tr').forEach(function (tr) {
+        var it = d.items[n];
+        if (!it || !tr.cells[1] || tr.cells[1].textContent.trim() !== String(it.code).trim()) return;
+        n++;
+        if (Number(it.issued || 0) < Number(it.requested || 0))
+          tr.cells[tr.cells.length - 1].insertAdjacentHTML('beforeend', '<div style="font-size:8px;font-weight:700;color:#b91c1c;text-align:center">' + (Number(it.issued) > 0 ? 'BALANCE UNSERVED' : 'UNSERVED') + ' — NO STOCK</div>');
+      });
+    }
+
     // Pantay na signatories: pare-parehong taas, dikit sa ilalim ang pangalan at linya
     var set = function (el, css) { if (el) el.style.cssText += ';' + css; };
     set(sheet.querySelector('.mrif-sigs'), 'display:flex;align-items:stretch;justify-content:space-between;gap:24px');
