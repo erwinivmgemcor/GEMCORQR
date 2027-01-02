@@ -904,3 +904,89 @@ function erpPrintShowToast(msg) {
 }
 
 console.log('✅ prints-erp.js loaded');
+
+// ═══════════════════════════════════════════════════════════
+// MRIF E-SIGNATURES SA PRINT PREVIEW
+// Partial: pirma sa Remarks ng item · Full: pirma sa RECEIVED BY · Warehouse: ISSUED BY
+// ═══════════════════════════════════════════════════════════
+(function () {
+  var openPreview = window.erpOpenPrintPreview, showModal = window.erpShowPrintModal, docNo = '';
+  window.erpOpenPrintPreview = function (no, type) { docNo = no; return openPreview.apply(this, arguments); };
+
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+  function when(t) { return new Date(t).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' }); }
+  function img(src, h) { return /^data:image\/png;base64,[A-Za-z0-9+\/=]+$/.test(src) ? '<img src="' + src + '" style="height:' + h + 'px;max-width:100%;display:block;margin:0 auto">' : ''; }
+  async function rpc(fn, body) {
+    var res = await fetch(erpUrl('rpc/' + fn), { method: 'POST', headers: erpHeaders(), body: JSON.stringify(body) });
+    var d = await res.json();
+    if (!res.ok || (d && d.error)) throw new Error((d && (d.error || d.message)) || res.status);
+    return d;
+  }
+
+  function decorate(html, d) {
+    var box = document.createElement('div'); box.innerHTML = html;
+    var sheet = box.querySelector('.mrif-print-sheet'); if (!sheet) return html;
+    var need = function (it) { return Number((d.status === 'COMPLETED' ? it.issued : it.requested) || 0); };
+    var of = function (it) { return d.receipts.filter(function (r) { return r.item === it.id; }); };
+    var got = function (it) { return of(it).reduce(function (n, r) { return n + Number(r.qty); }, 0); };
+    var full = d.receipts.length > 0 && d.items.every(function (it) { return got(it) >= need(it); });
+    var sigs = sheet.querySelectorAll('.mrif-sig-name');
+    if (d.issuer && sigs[0]) sigs[0].innerHTML = img(d.issuer.signature, 46) + esc(d.issuer.name) + '<br><small>' + when(d.issuer.at) + '</small>';
+    if (full && sigs[2]) {
+      var seen = {};
+      sigs[2].innerHTML = d.receipts.filter(function (r) { return !seen[r.session] && (seen[r.session] = 1); }).map(function (r) {
+        return '<div style="display:inline-block;margin:0 4px">' + img(r.signature, 46) + esc(r.name) + '<br><small>' + when(r.at) + '</small></div>'; }).join('');
+    } else {
+      var i = 0;
+      sheet.querySelectorAll('tbody tr').forEach(function (tr) {
+        var it = d.items[i];
+        if (!it || !tr.cells[1] || tr.cells[1].textContent.trim() !== String(it.code).trim()) return;
+        i++;
+        if (!of(it).length) return;
+        tr.cells[tr.cells.length - 1].insertAdjacentHTML('beforeend', of(it).map(function (r) {
+          return '<div style="font-size:8px;text-align:center"><b>RECEIVED ' + esc(r.qty) + (got(it) < need(it) ? ' of ' + need(it) : '') + '</b>' + img(r.signature, 22) + esc(r.name) + ' · ' + when(r.at) + '</div>'; }).join(''));
+      });
+    }
+    return box.innerHTML;
+  }
+
+  function signPad() {
+    var doc = docNo, dlg = document.createElement('dialog');
+    dlg.innerHTML = '<h6>Warehouse signature (Issued By)</h6><canvas width="600" height="180" style="max-width:85vw;border:2px dashed #666;touch-action:none;background:#fff"></canvas><div><button data-b="save">Save</button> <button data-b="clear">Clear</button> <button data-b="cancel">Cancel</button></div>';
+    var pad = dlg.querySelector('canvas'), ctx = pad.getContext('2d'), drawing = false, signed = false;
+    function pt(e) { var r = pad.getBoundingClientRect(); return [(e.clientX - r.left) * pad.width / r.width, (e.clientY - r.top) * pad.height / r.height]; }
+    pad.onpointerdown = function (e) { drawing = true; pad.setPointerCapture(e.pointerId); ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo.apply(ctx, pt(e)); };
+    pad.onpointermove = function (e) { if (!drawing) return; ctx.lineTo.apply(ctx, pt(e)); ctx.stroke(); signed = true; };
+    pad.onpointerup = pad.onpointercancel = function () { drawing = false; };
+    dlg.onclick = async function (e) {
+      var b = e.target.dataset.b; if (!b) return;
+      if (b === 'clear') { ctx.clearRect(0, 0, 600, 180); signed = false; return; }
+      if (b === 'save') {
+        if (!signed) return alert('Please sign first.');
+        e.target.disabled = true;
+        try { await rpc('erp_mrif_issue_sign', { p_doc: doc, p_user: localStorage.getItem('ivm_username'), p_name: localStorage.getItem('ivm_userFullname'), p_signature: pad.toDataURL('image/png') }); }
+        catch (err) { e.target.disabled = false; return alert(err.message); }
+        dlg.close(); dlg.remove(); return window.erpOpenPrintPreview(doc, 'MRIF');
+      }
+      dlg.close(); dlg.remove();
+    };
+    document.body.appendChild(dlg); dlg.showModal();
+  }
+
+  window.erpShowPrintModal = async function (html) {
+    var isMrif = html.indexOf('mrif-print-sheet') > -1 && /MRIF/i.test(docNo);
+    if (isMrif) {
+      try { html = decorate(html, await rpc('erp_mrif_print', { p_doc: docNo })); }
+      catch (err) { console.warn('[MRIF signatures]', err.message); alert('Signatures did not load. Do not print yet: ' + err.message); }
+    }
+    showModal.call(this, html);
+    var modal = document.getElementById('erpPrintModal');
+    if (isMrif && modal && localStorage.getItem('ivm_userRole') === 'warehouse') {
+      var btn = document.createElement('button');
+      btn.type = 'button'; btn.textContent = '✒️ Sign as Issuer (Warehouse)';
+      btn.style.cssText = 'position:fixed;left:16px;bottom:16px;z-index:100000;padding:12px 18px;background:#15803d;color:#fff;border:0;border-radius:10px';
+      btn.onclick = signPad;
+      modal.appendChild(btn);
+    }
+  };
+})();
